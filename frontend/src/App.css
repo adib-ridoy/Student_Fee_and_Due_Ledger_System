@@ -1,0 +1,45 @@
+.app-shell {
+  width: min(100% - 2rem, 960px);
+  margin: 0 auto;
+  padding: 4rem 0;
+}
+
+.app-header {
+  margin-bottom: 2rem;
+}
+
+.eyebrow {
+  margin: 0 0 0.5rem;
+  color: #475569;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.app-header h1 {
+  margin: 0;
+  color: #0f172a;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.15;
+}
+
+.setup-notice {
+  padding: 1.5rem;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #2563eb;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+}
+
+.setup-notice h2 {
+  margin: 0 0 0.5rem;
+  color: #0f172a;
+  font-size: 1.25rem;
+}
+
+.setup-notice p {
+  margin: 0;
+  color: #334155;
+  line-height: 1.6;
+}

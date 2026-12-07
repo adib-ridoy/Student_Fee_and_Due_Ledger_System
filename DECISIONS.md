@@ -1,0 +1,125 @@
+# Scope and Decisions
+
+## 1. Product scope
+
+This application manages fee collection for a training institute with multiple
+branches. A branch has programs, a program has courses with fees, and a student
+enrolls in one program at one branch and selects one or more of that program's
+courses. The system records the student's discount, payable amount, payments,
+receipts, payment reversals, and branch collection reports.
+
+The UI has no login. A cashier selects the branch from a page-level dropdown;
+payments are recorded against that branch. The required screens are setup,
+enrollment, student list, student details/payment history, and daily collection.
+
+Authentication, authorization, multiple currencies, refunds that involve an
+external payment provider, and multi-institute tenancy are outside this
+assignment's stated scope.
+
+## 2. Decisions where the brief is explicit
+
+- Backend: C# on .NET 8 or newer; frontend: React 18 or newer; database:
+  PostgreSQL.
+- Backend listens on `http://localhost:8080`. Database and optional Redis
+  connection details, and the frontend's backend URL, are configured through
+  environment variables.
+- `discountPercent` is between 0 and 100 inclusive.
+- Calculate discount from the combined fee of the selected courses:
+  `round(totalFee * discountPercent / 100)` to a whole taka. Payable is
+  `totalFee - discount`.
+- Changing a course's current fee does not change existing students'
+  enrollment-time fees, discounts, payable amounts, or dues.
+- Due is payable minus non-reversed payments. A payment that exceeds the
+  current due is rejected with HTTP 422.
+- A payment can be reversed at most once. A repeated reversal is rejected with
+  HTTP 409. Reversals are retained in the audit history; payments are not
+  deleted.
+- Receipt numbers are 10 digits and unique within a branch.
+- Use `Asia/Dhaka` (UTC+6) for the UI's dates and times. The server stores
+  timestamps in UTC; a report date is interpreted as a Bangladesh calendar day.
+- Concurrent payment and reversal work for the same student must not permit
+  overpayment or an incorrect due.
+- All cashier/admin work is done in the UI; users should not need Postman or
+  direct database access.
+
+## 3. Additional implementation decisions
+
+- The initial scaffold uses .NET 10, React 19, and TypeScript, all within the
+  specification's minimum versions.
+
+### Enrollment and money
+
+- A student belongs to exactly one branch and one program. Each enrollment
+  selects at least one course from that program, with no duplicate course
+  selection.
+- Copy each selected course's fee into the student's enrollment record. Keep
+  the program's current course fee separately for future enrollments.
+- Store fee, discount, payable, payment, and reversal amounts as whole BDT
+  taka. Reject zero or negative payment amounts.
+- Permit partial payments. Require the total of non-reversed payments not to
+  exceed the enrollment's payable amount.
+- Do not allow deleting a course or enrollment once it is referenced by a
+  student or financial record. Use fee updates and payment reversals instead.
+
+### Payments, receipts, and concurrency
+
+- A receipt number is 10 digits: a unique two-digit branch code (`01`-`99`)
+  followed by that branch's eight-digit sequence, starting at `00000001`.
+  Assign each branch a unique code when it is created; codes are not reused.
+  Allocate the next sequence transactionally and never reuse a receipt number,
+  including after a reversal. This limits the system to 99 branches.
+- A reversal cancels the full payment; partial reversals are not supported.
+  Record the reversal time and reason, and require a non-blank reason in the UI.
+- Process payment creation and reversal in a database transaction that locks
+  or otherwise serializes updates for that student. Recalculate due within
+  that transaction before accepting a payment.
+- Store the selected branch on each payment and verify it matches the
+  student's branch.
+
+### Daily collection reports
+
+- A report for a branch and date includes payments received on that
+  `Asia/Dhaka` calendar day and reversals processed on that day as a separate
+  negative total. Show gross payments, reversals, and net collection separately.
+- A later reversal appears on its reversal date; it does not rewrite the
+  original payment-date report. Reversed payments do not count toward the
+  student's current paid total or reduce their current due.
+
+### Validation and API behavior
+
+- Validate required names, valid branch/program/course relationships,
+  percentage range, positive whole-taka amounts, and report date format at the
+  API boundary.
+- Use HTTP 404 for missing records, HTTP 400 for malformed or invalid input,
+  HTTP 409 for conflicting operations (including a repeated reversal), and
+  HTTP 422 for a validly formed payment that exceeds the due.
+- Return clear, user-safe error messages. Do not expose stack traces or
+  database details to the UI.
+
+## 4. Trade-offs and production notes
+
+- The no-login requirement keeps the assignment flow simple, but it is not
+  appropriate for a real deployment with multiple cashiers or sensitive
+  student data. Add authentication, authorization, and cashier audit identity
+  before production use.
+- Branch-coded sequential receipt numbers are easy to identify and audit.
+  Their allocation must be transactional so simultaneous cashiers cannot receive duplicate numbers. The two-digit code imposes a 99-branch limit, as required.
+- Keeping enrollment-time fee snapshots preserves historical charges while
+  allowing administrators to update current course fees for future students.
+- Counting reversals on the reversal date preserves the history of what was
+  collected and later corrected on each day, rather than silently changing an
+  earlier report.
+- Redis is optional. Do not add it unless the implementation has a concrete
+  cache or coordination need; PostgreSQL transactions remain the source of
+  truth for money and receipt allocation.
+
+## 5. Code quality conventions
+
+- Apply SOLID principles where they improve separation of responsibilities,
+  testability, and maintainability; avoid adding abstractions without a clear
+  benefit.
+- Keep code focused, readable, and consistent with the framework's established
+  patterns.
+- Add concise comments at the start of meaningful code blocks to explain their
+  purpose when it is not self-evident. Avoid comments that merely repeat what
+  obvious statements already say.
