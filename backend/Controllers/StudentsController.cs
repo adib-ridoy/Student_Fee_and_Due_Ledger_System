@@ -44,10 +44,17 @@ public class StudentsController(
     public async Task<ActionResult<StudentListPageResponse>> GetAll(
         CancellationToken cancellationToken,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 50)
+        [FromQuery] int pageSize = 50,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] string? search = null)
     {
         // Keep list responses bounded while letting clients navigate the complete student register.
-        var students = await enrollmentService.GetPageAsync(page, pageSize, cancellationToken);
+        var students = await enrollmentService.GetPageAsync(
+            page,
+            pageSize,
+            branchId,
+            search,
+            cancellationToken);
         return Ok(students);
     }
 

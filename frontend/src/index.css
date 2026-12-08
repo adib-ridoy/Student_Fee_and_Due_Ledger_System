@@ -1,19 +1,37 @@
+/* Global defaults keep sizing and typography consistent across every screen. */
 :root {
   font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #0f172a;
-  background: #ffffff;
+  color: #233149;
+  background: #f4f6f9;
+  font-weight: 400;
 }
 
 * {
   box-sizing: border-box;
 }
 
+/* Let the application shell fill the viewport without adding browser-default margins. */
 body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+/* Preserve a clear keyboard focus indicator for mouse-free navigation. */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid rgb(55 149 139 / 35%);
+  outline-offset: 2px;
 }

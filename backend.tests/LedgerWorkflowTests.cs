@@ -243,12 +243,17 @@ public class LedgerWorkflowTests : IAsyncLifetime
 
         await using var dbContext = CreateDbContext();
         var page = await new StudentEnrollmentService(dbContext)
-            .GetPageAsync(1, 50, CancellationToken.None);
+            .GetPageAsync(1, 50, _branchId, "test student", CancellationToken.None);
         var student = Assert.Single(page.Items, item => item.Id == _studentId);
 
         Assert.Equal(0, student.PaidAmount);
         Assert.Equal(150, student.DueAmount);
         Assert.True(page.TotalCount >= 1);
+
+        var noMatch = await new StudentEnrollmentService(dbContext)
+            .GetPageAsync(1, 50, _branchId, "no matching student", CancellationToken.None);
+        Assert.Empty(noMatch.Items);
+        Assert.Equal(0, noMatch.TotalCount);
     }
 
     // The local-day report shows receipts and reversals separately, even when both occur that day.

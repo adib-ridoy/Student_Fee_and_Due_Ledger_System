@@ -16,5 +16,7 @@ public interface IStudentEnrollmentService
     Task<StudentListPageResponse> GetPageAsync(
         int page,
         int pageSize,
+        Guid? branchId,
+        string? search,
         CancellationToken cancellationToken);
 }

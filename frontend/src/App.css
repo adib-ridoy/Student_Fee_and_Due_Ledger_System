@@ -1,45 +1,1341 @@
-.app-shell {
-  width: min(100% - 2rem, 960px);
-  margin: 0 auto;
-  padding: 4rem 0;
+/* The shell keeps branch selection visible while the cashier moves between screens. */
+#root {
+  min-height: 100vh;
 }
 
-.app-header {
-  margin-bottom: 2rem;
+.app-shell {
+  min-height: 100vh;
+  background: #f4f6f9;
+}
+
+.topbar {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 0.85rem clamp(1rem, 3vw, 2.5rem);
+  border-bottom: 1px solid #e4e9f0;
+  background: #ffffff;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: #17243a;
+  text-decoration: none;
+}
+
+.brand-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: #173a53;
+  color: #d6f0ed;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.brand strong,
+.brand small {
+  display: block;
+}
+
+.brand strong {
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.brand small {
+  margin-top: 0.12rem;
+  color: #778396;
+  font-size: 0.72rem;
+}
+
+.branch-context {
+  display: grid;
+  min-width: min(280px, 45vw);
+  gap: 0.25rem;
+}
+
+.branch-context label,
+.field > span {
+  color: #586679;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.branch-context select {
+  min-height: 36px;
+  padding: 0.35rem 2rem 0.35rem 0.65rem;
+  border: 1px solid #dce3eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #233149;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.workspace {
+  display: grid;
+  min-height: calc(100vh - 76px);
+  grid-template-columns: 230px minmax(0, 1fr);
+}
+
+/* Desktop navigation stays beside the active page; small screens convert it to a strip. */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 1.75rem 1rem;
+  border-right: 1px solid #e4e9f0;
+  background: #fbfcfe;
+}
+
+.sidebar-label {
+  margin: 0 0 0.75rem 0.7rem;
+  color: #8793a3;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.main-nav {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.nav-item {
+  display: flex;
+  width: 100%;
+  min-height: 54px;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #657185;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.nav-item:hover {
+  background: #f0f3f7;
+  color: #1c344c;
+}
+
+.nav-item.is-active {
+  background: #e7f2f1;
+  color: #154e4b;
+}
+
+.nav-indicator {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #c4cbd5;
+}
+
+.nav-item.is-active .nav-indicator {
+  background: #1d8a81;
+  box-shadow: 0 0 0 4px #cfe8e5;
+}
+
+.nav-item strong,
+.nav-item small {
+  display: block;
+}
+
+.nav-item strong {
+  font-size: 0.86rem;
+}
+
+.nav-item small {
+  margin-top: 0.15rem;
+  color: #8a95a5;
+  font-size: 0.7rem;
+}
+
+.sidebar-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: auto 0.7rem 0.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e9edf2;
+  color: #738094;
+  font-size: 0.72rem;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38a589;
+}
+
+.main-content {
+  width: min(100%, 1440px);
+  min-width: 0;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.page-heading h1 {
+  margin: 0.2rem 0 0;
+  color: #18263c;
+  font-size: clamp(1.7rem, 3vw, 2.15rem);
+  letter-spacing: -0.045em;
 }
 
 .eyebrow {
-  margin: 0 0 0.5rem;
-  color: #475569;
-  font-size: 0.875rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  margin: 0 0 0.35rem;
+  color: #8995a5;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
 }
 
-.app-header h1 {
+.page-subtitle,
+.section-description {
+  margin: 0.45rem 0 0;
+  color: #778396;
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+/* Reusable page surfaces and headings keep the workflow screens visually consistent. */
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #dce6e6;
+  border-radius: 999px;
+  background: #fff;
+  color: #44566a;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.chip-code {
+  display: inline-grid;
+  min-width: 25px;
+  height: 25px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e3f2ef;
+  color: #1b6a60;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.page-stack {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(1rem, 2.4vw, 1.5rem);
+  border: 1px solid #e5eaf0;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 5px 18px rgb(22 39 61 / 3%);
+}
+
+.section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.15rem;
+}
+
+.section-heading h2,
+.student-heading h2 {
   margin: 0;
-  color: #0f172a;
-  font-size: clamp(2rem, 5vw, 3rem);
-  line-height: 1.15;
+  color: #1c2a3e;
+  font-size: 1.17rem;
+  letter-spacing: -0.025em;
 }
 
-.setup-notice {
-  padding: 1.5rem;
-  border: 1px solid #cbd5e1;
-  border-left: 4px solid #2563eb;
-  border-radius: 0.5rem;
-  background: #f8fafc;
+.section-heading-row {
+  align-items: center;
 }
 
-.setup-notice h2 {
-  margin: 0 0 0.5rem;
-  color: #0f172a;
+.welcome-panel {
+  display: flex;
+  min-height: 220px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: clamp(1.4rem, 4vw, 2.5rem);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 88% 12%, rgb(101 192 179 / 20%), transparent 31%),
+    linear-gradient(122deg, #17384e, #1d5a5a);
+  color: #ffffff;
+}
+
+.welcome-panel h2 {
+  max-width: 650px;
+  margin: 0.5rem 0;
+  font-size: clamp(1.5rem, 4vw, 2.15rem);
+  letter-spacing: -0.04em;
+}
+
+.welcome-panel p:not(.eyebrow) {
+  max-width: 570px;
+  margin: 0;
+  color: #d0e3e3;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.eyebrow-light {
+  color: #a4d5ce;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.ledger-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 1.3rem;
+}
+
+.collection-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.summary-card {
+  display: flex;
+  min-width: 0;
+  min-height: 124px;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid #e6ebf0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.summary-card > p {
+  margin: 0 0 0.55rem;
+  color: #778396;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.summary-card > strong {
+  overflow: hidden;
+  color: #1d3049;
+  font-size: clamp(1.1rem, 2.5vw, 1.55rem);
+  letter-spacing: -0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-card > small {
+  margin-top: 0.4rem;
+  color: #96a0ae;
+  font-size: 0.7rem;
+}
+
+.summary-card-emphasis {
+  border-color: #b7d9d4;
+  background: #f1f8f7;
+}
+
+.summary-card-emphasis > strong {
+  color: #176f65;
+}
+
+.quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.quick-action {
+  position: relative;
+  display: grid;
+  min-height: 120px;
+  align-content: end;
+  gap: 0.4rem;
+  padding: 1rem;
+  border: 1px solid #e7ecf1;
+  border-radius: 11px;
+  background: #fff;
+  color: #26364c;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.quick-action:hover {
+  transform: translateY(-2px);
+  border-color: #9dc9c3;
+}
+
+.quick-action > strong {
+  font-size: 0.9rem;
+}
+
+.quick-action > span:not(.quick-action-arrow) {
+  color: #778396;
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.quick-action-arrow {
+  position: absolute;
+  top: 0.9rem;
+  right: 1rem;
+  color: #318b80;
+  font-size: 1.1rem;
+}
+
+/* Shared form controls and buttons are reused by setup, enrollment, payments, and reports. */
+.field {
+  display: grid;
+  min-width: 0;
+  gap: 0.42rem;
+}
+
+.field input,
+.field select,
+.search-box input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #dce3eb;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: #26364c;
+  font: inherit;
+  font-size: 0.86rem;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.field input:focus,
+.field select:focus,
+.search-box input:focus,
+.branch-context select:focus {
+  border-color: #37958b;
+  box-shadow: 0 0 0 3px rgb(55 149 139 / 13%);
+}
+
+.field input::placeholder,
+.search-box input::placeholder {
+  color: #a3adba;
+}
+
+.field small {
+  color: #8994a2;
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+.inline-form,
+.form-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.form-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.field-grow {
+  flex: 1 1 280px;
+}
+
+.fee-input {
+  width: min(100%, 180px);
+  flex: 0 0 auto;
+}
+
+.button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.button-primary {
+  background: #176e68;
+  color: #fff;
+}
+
+.button-primary:not(:disabled):hover {
+  background: #105b56;
+}
+
+.button-secondary {
+  border-color: #dce3eb;
+  background: #fff;
+  color: #42526a;
+}
+
+.button-secondary:not(:disabled):hover {
+  border-color: #a9c5c3;
+  background: #f6faf9;
+}
+
+.button-danger {
+  border-color: #f0c4c0;
+  background: #fff7f6;
+  color: #a33b34;
+}
+
+.button-danger:not(:disabled):hover {
+  border-color: #df9b96;
+  background: #fff0ee;
+}
+
+.button-text {
+  min-height: 36px;
+  padding: 0.4rem 0.55rem;
+  background: transparent;
+  color: #547078;
+}
+
+.button-text:hover {
+  background: #f1f5f6;
+}
+
+.button-small {
+  min-height: 34px;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.74rem;
+}
+
+.button-light {
+  flex: 0 0 auto;
+  background: #e5f4f1;
+  color: #194f4c;
+}
+
+.button-light:hover {
+  background: #fff;
+}
+
+/* Catalog rows and fee previews support the setup and enrollment forms. */
+.course-draft-list,
+.program-list,
+.course-price-list,
+.payment-history {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.course-draft {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.7rem;
+  padding: 0.85rem;
+  border: 1px solid #e8edf2;
+  border-radius: 10px;
+  background: #fbfcfd;
+}
+
+.icon-button {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #8290a1;
+  cursor: pointer;
   font-size: 1.25rem;
 }
 
-.setup-notice p {
+.icon-button:hover {
+  background: #f2f4f7;
+  color: #49576b;
+}
+
+.remove-course {
+  margin-bottom: 4px;
+}
+
+.form-actions {
+  justify-content: space-between;
+}
+
+.program-card {
+  padding: 1rem;
+  border: 1px solid #e7ecf1;
+  border-radius: 11px;
+}
+
+.program-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.65rem;
+}
+
+.program-card-heading h3 {
   margin: 0;
-  color: #334155;
-  line-height: 1.6;
+  color: #26364c;
+  font-size: 0.95rem;
+}
+
+.program-card-heading .eyebrow {
+  margin-bottom: 0.2rem;
+}
+
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.32rem 0.6rem;
+  border-radius: 999px;
+  background: #f0f3f6;
+  color: #6d798b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.course-price-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(120px, 0.7fr) 120px auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid #eef1f4;
+}
+
+.course-price-name {
+  color: #35445a;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.muted-value {
+  color: #8190a0;
+  font-size: 0.76rem;
+}
+
+.compact-number {
+  width: 100%;
+  min-height: 34px;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #dce3eb;
+  border-radius: 7px;
+  color: #26364c;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.enrollment-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.8fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2rem);
+}
+
+.course-choice {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid #e0e6ed;
+  border-radius: 9px;
+}
+
+.course-choice legend {
+  padding: 0 0.25rem;
+  color: #586679;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.course-choice-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.35rem;
+  border-bottom: 1px solid #eff2f5;
+  color: #334258;
+  font-size: 0.83rem;
+}
+
+.course-choice-row:last-child {
+  border-bottom: 0;
+}
+
+.course-choice-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: #176e68;
+}
+
+.course-choice-row strong {
+  color: #536478;
+  font-size: 0.78rem;
+}
+
+.discount-field {
+  max-width: 260px;
+}
+
+.fee-preview {
+  position: sticky;
+  top: 100px;
+  padding: 1.15rem;
+  border: 1px solid #dce9e7;
+  border-radius: 12px;
+  background: #f5faf9;
+}
+
+.fee-preview h3 {
+  margin: 0 0 1.1rem;
+  color: #20394a;
+  font-size: 1.05rem;
+}
+
+.preview-row,
+.preview-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid #e4eeec;
+  color: #718092;
+  font-size: 0.78rem;
+}
+
+.preview-row strong {
+  color: #3a4b60;
+}
+
+.preview-total {
+  margin-top: 0.35rem;
+  border-bottom: 0;
+  color: #244b4b;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.preview-total strong {
+  color: #176e68;
+  font-size: 1.1rem;
+}
+
+.helper-text {
+  margin: 0.5rem 0 0;
+  color: #8a95a2;
+  font-size: 0.73rem;
+  line-height: 1.5;
+}
+
+/* Search, tables, and pagination present the branch's student register. */
+.search-form {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.search-box {
+  position: relative;
+  display: block;
+  width: min(100%, 420px);
+}
+
+.search-box input {
+  padding-left: 2.35rem;
+}
+
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.8rem;
+  color: #8b97a5;
+  font-size: 1.25rem;
+  transform: translateY(-54%);
+}
+
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid #e8edf2;
+  border-radius: 10px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.8rem 0.9rem;
+  border-bottom: 1px solid #edf0f4;
+  color: #46556a;
+  font-size: 0.79rem;
+  vertical-align: middle;
+}
+
+th {
+  background: #f8fafb;
+  color: #7d8999;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+tbody tr:hover {
+  background: #fbfcfd;
+}
+
+td strong {
+  color: #26364c;
+}
+
+.table-subtext {
+  display: block;
+  margin-top: 0.2rem;
+  color: #8994a2;
+  font-size: 0.72rem;
+}
+
+.numeric {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.amount-due {
+  color: #b04a43;
+  font-weight: 700;
+}
+
+.amount-settled {
+  color: #25836e;
+  font-weight: 700;
+}
+
+tfoot th {
+  border-bottom: 0;
+  color: #33445a;
+  text-transform: none;
+}
+
+tfoot th:last-child {
+  color: #176e68;
+  font-size: 0.82rem;
+}
+
+.action-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  color: #7b8797;
+  font-size: 0.76rem;
+}
+
+.pagination > div {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Ledger status, payment history, and reversal forms make audit state easy to scan. */
+.student-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.back-button {
+  margin: -0.45rem 0 0.8rem;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.38rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.status-due {
+  background: #fff1e8;
+  color: #a75924;
+}
+
+.status-settled,
+.status-active {
+  background: #e9f6f0;
+  color: #267558;
+}
+
+.status-reversed {
+  background: #f0f1f4;
+  color: #747d8b;
+}
+
+.payment-form {
+  flex-wrap: wrap;
+}
+
+.payment-limit {
+  align-self: center;
+  margin-right: auto;
+}
+
+.payment-card {
+  padding: 0.9rem;
+  border: 1px solid #e8edf2;
+  border-radius: 10px;
+}
+
+.payment-card-main {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(90px, auto) auto auto;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.payment-card-main > div strong,
+.payment-card-main > div small {
+  display: block;
+}
+
+.payment-card-main > div small {
+  margin-top: 0.25rem;
+  color: #8793a2;
+  font-size: 0.72rem;
+}
+
+.payment-card-main > strong {
+  color: #283950;
+  font-size: 0.86rem;
+}
+
+.reversal-note {
+  margin: 0.7rem 0 0;
+  padding-top: 0.65rem;
+  border-top: 1px solid #eef1f4;
+  color: #7a8492;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.reversal-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  padding: 0.85rem;
+  border-radius: 9px;
+  background: #fff8f6;
+}
+
+.reversal-form > p {
+  margin: 0;
+  color: #87544f;
+  font-size: 0.78rem;
+}
+
+.reversal-form .form-actions {
+  justify-content: flex-end;
+}
+
+.report-filter {
+  align-items: flex-end;
+}
+
+.report-filter .field {
+  width: min(100%, 240px);
+}
+
+/* Feedback states remain visible for loading, validation errors, and empty results. */
+.status-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid;
+  border-radius: 9px;
+}
+
+.status-message-error {
+  border-color: #f1cbc7;
+  background: #fff7f6;
+  color: #8f3933;
+}
+
+.status-message-success {
+  border-color: #c6e4d7;
+  background: #f4fbf7;
+  color: #276b52;
+}
+
+.status-message-icon {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: currentColor;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.status-message-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-message-copy strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.status-message-copy p {
+  margin: 0.2rem 0 0;
+  color: inherit;
+  font-size: 0.77rem;
+  line-height: 1.5;
+  opacity: 0.9;
+}
+
+.status-dismiss {
+  margin: -0.3rem -0.35rem 0 0;
+  color: inherit;
+}
+
+.loading-state,
+.empty-state {
+  display: flex;
+  min-height: 125px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  color: #7f8b9b;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.loading-indicator {
+  width: 17px;
+  height: 17px;
+  border: 2px solid #d5e5e2;
+  border-top-color: #218379;
+  border-radius: 50%;
+  animation: spin 750ms linear infinite;
+}
+
+.empty-state {
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1.25rem;
+}
+
+.empty-state-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  margin-bottom: 0.25rem;
+  border-radius: 50%;
+  background: #f1f4f6;
+  color: #9aa5b2;
+  font-size: 1.1rem;
+}
+
+.empty-state strong {
+  color: #4a596d;
+  font-size: 0.84rem;
+}
+
+.empty-state p {
+  max-width: 400px;
+  margin: 0.1rem 0 0;
+  color: #8a95a3;
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+/* Keep helper text available to assistive technology while visually hiding it. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Progressive layout changes preserve usable forms and tables on narrower viewports. */
+@media (max-width: 1050px) {
+  .workspace {
+    grid-template-columns: 195px minmax(0, 1fr);
+  }
+
+  .ledger-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .course-price-row {
+    grid-template-columns: minmax(110px, 1fr) minmax(105px, 0.7fr) 105px auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .branch-context {
+    width: 100%;
+  }
+
+  .workspace {
+    display: block;
+  }
+
+  .sidebar {
+    position: sticky;
+    z-index: 4;
+    top: 127px;
+    overflow-x: auto;
+    padding: 0.55rem 0.75rem;
+    border-right: 0;
+    border-bottom: 1px solid #e4e9f0;
+  }
+
+  .sidebar-label,
+  .sidebar-note {
+    display: none;
+  }
+
+  .main-nav {
+    display: flex;
+    min-width: max-content;
+    gap: 0.3rem;
+  }
+
+  .nav-item {
+    width: auto;
+    min-height: 42px;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .nav-item small,
+  .nav-indicator {
+    display: none;
+  }
+
+  .nav-item strong {
+    font-size: 0.74rem;
+  }
+
+  .main-content {
+    padding: 1.1rem 0.85rem 2rem;
+  }
+
+  .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .welcome-panel {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .summary-grid,
+  .collection-summary,
+  .quick-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .enrollment-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .fee-preview {
+    position: static;
+  }
+}
+
+@media (max-width: 520px) {
+  .summary-grid,
+  .ledger-summary,
+  .collection-summary,
+  .quick-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-card {
+    min-height: 105px;
+  }
+
+  .branch-create-form,
+  .inline-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .fee-input,
+  .report-filter .field {
+    width: 100%;
+  }
+
+  .course-draft {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .course-draft .fee-input {
+    flex: 1 1 120px;
+  }
+
+  .course-draft .remove-course {
+    align-self: flex-end;
+  }
+
+  .course-price-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .course-price-name {
+    grid-column: 1 / -1;
+  }
+
+  .course-price-row .muted-value {
+    grid-column: 1;
+  }
+
+  .course-price-row .compact-number {
+    grid-column: 1;
+  }
+
+  .course-price-row .button {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+  }
+
+  .search-form {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .search-box {
+    width: 100%;
+  }
+
+  .student-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .payment-card-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .payment-card-main .status-pill,
+  .payment-card-main .button {
+    justify-self: start;
+  }
+
+  .form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .form-actions .button {
+    width: 100%;
+  }
+
+  .pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .pagination > div {
+    width: 100%;
+  }
+
+  .pagination .button {
+    flex: 1;
+  }
 }

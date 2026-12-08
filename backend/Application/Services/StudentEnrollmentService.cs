@@ -162,6 +162,8 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : ISt
     public async Task<StudentListPageResponse> GetPageAsync(
         int page,
         int pageSize,
+        Guid? branchId,
+        string? search,
         CancellationToken cancellationToken)
     {
         if (page < 1 || pageSize is < 1 or > 100)
@@ -179,10 +181,47 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : ISt
                 "The requested student page is out of range.");
         }
 
+        if (branchId == Guid.Empty)
+        {
+            throw new LedgerException(LedgerErrorCode.InvalidRequest, "Branch ID is invalid.");
+        }
+
+        if (branchId.HasValue &&
+            !await dbContext.Branches.AnyAsync(branch => branch.Id == branchId.Value, cancellationToken))
+        {
+            throw new LedgerException(LedgerErrorCode.NotFound, "Branch was not found.");
+        }
+
+        var normalizedSearch = search?.Trim();
+        if (normalizedSearch?.Length > 100)
+        {
+            throw new LedgerException(
+                LedgerErrorCode.InvalidRequest,
+                "Search text must be 100 characters or fewer.");
+        }
+
+        // Apply branch and name/mobile filters before counting or paging, so search spans all pages.
+        var query = dbContext.Students.AsNoTracking();
+        if (branchId.HasValue)
+        {
+            query = query.Where(student => student.BranchId == branchId.Value);
+        }
+
+        if (!string.IsNullOrEmpty(normalizedSearch))
+        {
+            var escapedSearch = normalizedSearch
+                .Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("%", "\\%", StringComparison.Ordinal)
+                .Replace("_", "\\_", StringComparison.Ordinal);
+            var pattern = $"%{escapedSearch}%";
+            query = query.Where(student =>
+                EF.Functions.ILike(student.Name, pattern) ||
+                EF.Functions.ILike(student.Mobile, pattern));
+        }
+
         // Count separately so the client can show paging controls without loading every student.
-        var totalCount = await dbContext.Students.LongCountAsync(cancellationToken);
-        var students = await dbContext.Students
-            .AsNoTracking()
+        var totalCount = await query.LongCountAsync(cancellationToken);
+        var students = await query
             .OrderBy(student => student.Name)
             .ThenBy(student => student.Id)
             .Skip((int)skip)

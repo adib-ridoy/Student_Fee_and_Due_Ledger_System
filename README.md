@@ -4,10 +4,10 @@ A web application for managing training-institute branches, programs, course
 fees, student enrollment, fee payments, payment reversals, receipts, and daily
 collection reports.
 
-The project is being built in stages. The backend includes the PostgreSQL
-schema and APIs for branch/program/course setup, enrollment, student balances,
-payments, reversals, receipts, and daily collection reports. Frontend API
-integration is still to come.
+The backend includes the PostgreSQL schema and APIs for branch/program/course
+setup, enrollment, student balances, payments, reversals, receipts, and daily
+collection reports. The React frontend provides the cashier and setup screens
+and integrates with those APIs.
 
 ## Technology
 
@@ -64,7 +64,7 @@ available in Development at <http://localhost:8080/openapi/v1.json>.
 | `GET /programs/{programId}` | Read one program and its current catalog. |
 | `PATCH /courses/{courseId}` | Change the fee used for future enrollments. |
 | `POST /students` | Enroll a student and snapshot selected course fees. |
-| `GET /students?page=1&pageSize=50` | List students with active paid totals and due (maximum page size: 100). |
+| `GET /students?page=1&pageSize=50&branchId=...&search=...` | List/search students in a branch with active paid totals and due (maximum page size: 100). |
 | `GET /students/{studentId}` | Read enrollment totals, due, selected courses, and payment history. |
 | `POST /students/{studentId}/payments` | Record a payment and issue its receipt. |
 | `GET /payments/{paymentId}` | Read a payment receipt and reversal state. |
@@ -106,8 +106,13 @@ npm.cmd run dev
 
 Open the local URL printed by Vite (normally <http://localhost:5173>).
 
-The frontend backend URL will be configured with `VITE_API_BASE_URL` when API
-integration is added. Redis is intentionally deferred and is not required.
+For local development, Vite proxies API requests to `http://localhost:8080`,
+so the backend should be running in another terminal. When hosting the
+frontend separately, copy `frontend/.env.example` to `frontend/.env` and set
+`VITE_API_BASE_URL` to the backend origin. The selected cashier branch is
+remembered in the browser; it is workflow context, not authentication.
+Student search is performed by the API across the selected branch and all
+pages. Redis is intentionally deferred and is not required.
 
 ## Validation
 

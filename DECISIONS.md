@@ -123,6 +123,9 @@ assignment's stated scope.
   `{ items, page, pageSize, totalCount }` rather than an unbounded array. The
   default page size is 50 and the maximum is 100 to bound query and response
   costs while still allowing clients to navigate the complete register.
+- Student search accepts an optional branch ID and search text for name or
+  mobile. Filtering happens before paging so results are correct across the
+  whole register, rather than only within the currently displayed page.
 - A daily collection response includes gross received amount, reversed amount,
   net collection, counts, and payment/reversal detail arrays. The totals make
   the daily calculation explicit, while the details preserve traceability for
