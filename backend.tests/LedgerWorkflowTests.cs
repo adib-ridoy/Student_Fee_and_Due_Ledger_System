@@ -128,14 +128,16 @@ public class LedgerWorkflowTests : IAsyncLifetime
         await using var dbContext = CreateDbContext();
 
         // Delete dependent financial and enrollment rows before their referenced parents.
+        // Include secondary fixture branches used by branch-isolation report tests.
+        var fixtureBranchIds = _additionalBranchIds.Append(_branchId).ToArray();
         var payments = await dbContext.Payments
-            .Where(payment => payment.BranchId == _branchId)
+            .Where(payment => fixtureBranchIds.Contains(payment.BranchId))
             .ToListAsync();
         var additionalBranches = await dbContext.Branches
             .Where(branch => _additionalBranchIds.Contains(branch.Id))
             .ToListAsync();
         var students = await dbContext.Students
-            .Where(student => student.BranchId == _branchId)
+            .Where(student => fixtureBranchIds.Contains(student.BranchId))
             .ToListAsync();
         var studentIds = students.Select(student => student.Id).ToList();
         var studentCourses = await dbContext.StudentCourses
@@ -316,6 +318,88 @@ public class LedgerWorkflowTests : IAsyncLifetime
         Assert.Equal(0, sameDay.NetCollectionAmount);
         Assert.Equal(sameDayPayment.Id, Assert.Single(sameDay.Payments).PaymentId);
         Assert.Equal(sameDayPayment.Id, Assert.Single(sameDay.ReversalEvents).PaymentId);
+    }
+
+    // A report must exclude both other branches and this branch's payments from other dates.
+    [Fact]
+    public async Task DailyCollectionIsScopedToRequestedBranchAndDate()
+    {
+        Guid otherBranchStudentId;
+        await using (var setupContext = CreateDbContext())
+        {
+            var catalogService = new CatalogService(setupContext);
+            var otherBranch = await catalogService.CreateBranchAsync(
+                new CreateBranchRequest { Name = "Collection isolation branch" },
+                CancellationToken.None);
+            _additionalBranchIds.Add(otherBranch.Id);
+
+            var program = await catalogService.CreateProgramAsync(
+                new CreateProgramRequest
+                {
+                    BranchId = otherBranch.Id,
+                    Name = "Collection isolation program",
+                    Courses =
+                    [
+                        new CreateProgramCourseRequest
+                        {
+                            Name = "Collection isolation course",
+                            CurrentFee = 100
+                        }
+                    ]
+                },
+                CancellationToken.None);
+            _additionalProgramIds.Add(program.Id);
+            var course = Assert.Single(program.Courses);
+            _additionalCourseIds.Add(course.Id);
+
+            var student = await new StudentEnrollmentService(setupContext).EnrollAsync(
+                new CreateStudentRequest
+                {
+                    BranchId = otherBranch.Id,
+                    ProgramId = program.Id,
+                    Name = "Other branch student",
+                    Mobile = "01000000003",
+                    DiscountPercent = 0,
+                    CourseIds = [course.Id]
+                },
+                CancellationToken.None);
+            otherBranchStudentId = student.Id;
+        }
+
+        var targetDayPayment = await CreatePaymentAsync(30);
+        var otherDayPayment = await CreatePaymentAsync(40);
+        var otherBranchPayment = await CreatePaymentForAsync(otherBranchStudentId, 50);
+
+        // Put one receipt at Dhaka midnight, one just before it on the prior day,
+        // and the other branch's receipt at the same instant as the target receipt.
+        await using (var updateContext = CreateDbContext())
+        {
+            var targetRecord = await updateContext.Payments
+                .SingleAsync(payment => payment.Id == targetDayPayment.Id);
+            targetRecord.ReceivedAtUtc = new DateTime(2026, 5, 9, 18, 0, 0, DateTimeKind.Utc);
+
+            var otherDayRecord = await updateContext.Payments
+                .SingleAsync(payment => payment.Id == otherDayPayment.Id);
+            otherDayRecord.ReceivedAtUtc = new DateTime(2026, 5, 9, 17, 59, 59, DateTimeKind.Utc);
+
+            var otherBranchRecord = await updateContext.Payments
+                .SingleAsync(payment => payment.Id == otherBranchPayment.Id);
+            otherBranchRecord.ReceivedAtUtc = targetRecord.ReceivedAtUtc;
+
+            await updateContext.SaveChangesAsync();
+        }
+
+        await using var dbContext = CreateDbContext();
+        var report = await new DailyCollectionService(dbContext).GetAsync(
+            _branchId,
+            new DateOnly(2026, 5, 10),
+            CancellationToken.None);
+
+        Assert.Equal(_branchId, report.BranchId);
+        Assert.Equal(new DateOnly(2026, 5, 10), report.Date);
+        Assert.Equal(30, report.GrossReceivedAmount);
+        Assert.Equal(1, report.PaymentCount);
+        Assert.Equal(targetDayPayment.Id, Assert.Single(report.Payments).PaymentId);
     }
 
     // Reversal restores due, overpayment is rejected, and an already reversed payment conflicts.

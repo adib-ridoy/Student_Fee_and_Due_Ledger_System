@@ -129,7 +129,46 @@ npm.cmd --prefix .\frontend run lint
 The backend tests use and clean up records in the dedicated
 `student_fee_ledger_tests` database. They apply the project migrations
 automatically; do not point this test connection at a development or production
-database.
+database. The PostgreSQL workflow tests cover fee snapshots, payment limits,
+reversals, concurrent ledger updates, receipt allocation, and branch/date-scoped
+collection reports. Unit tests cover discount boundaries and HTTP error mapping.
+
+To run only tests that do not require PostgreSQL:
+
+```powershell
+dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName!~LedgerWorkflowTests"
+```
+
+### Optional local API load test
+
+The read-only load-test script exercises `GET /health`, catalog, branch, and
+paginated student endpoints. It never creates or changes ledger data, follows
+redirects, or sends requests to a non-loopback host. The duration is capped at
+60 seconds, concurrency at 25 workers, and request rate at 20 per second.
+Start the backend with a local database first, then run this from the repository
+root:
+
+```powershell
+node .\scripts\load-test.mjs
+```
+
+Adjust the bounded run with options such as:
+
+```powershell
+node .\scripts\load-test.mjs --duration-seconds 30 --concurrency 10 --requests-per-second 15
+```
+
+To include the selected branch's student page and daily collection report,
+provide both the branch GUID and the report date:
+
+```powershell
+node .\scripts\load-test.mjs --branch-id 00000000-0000-0000-0000-000000000001 --date 2026-12-08
+```
+
+The script reports request counts, failures, throughput, and average/p50/p95/max
+latency. A non-2xx response or network/timeout failure makes the command exit
+with a nonzero status; use the results as a local comparison, not as a
+production capacity guarantee.
 
 ## Project structure
 
