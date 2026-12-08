@@ -85,12 +85,21 @@ assignment's stated scope.
 
 ### Daily collection reports
 
-- A report for a branch and date includes payments received on that
-  `Asia/Dhaka` calendar day and reversals processed on that day as a separate
-  negative total. Show gross payments, reversals, and net collection separately.
-- A later reversal appears on its reversal date; it does not rewrite the
-  original payment-date report. Reversed payments do not count toward the
-  student's current paid total or reduce their current due.
+- Assign each receipt to a report day using its `ReceivedAtUtc` instant
+  converted to the `Asia/Dhaka` calendar date. Include it in gross received
+  even if it is reversed later; a reversal must not erase the original receipt.
+- Assign each reversal to the report day containing its `ReversedAtUtc` instant.
+  Show reversals separately from receipts and calculate daily net collection as
+  `gross received on that day - reversals processed on that day`.
+- A same-day reversal appears in both that day's receipt and reversal details and
+  nets to zero. A later reversal appears only on its processing date as a
+  negative collection; it does not rewrite the original payment-date report.
+  Reversed payments do not count toward the student's current paid total or
+  reduce their current due.
+- Convert each Dhaka calendar day's midnight boundaries to UTC and query using
+  the half-open interval `[start, next day start)`. This makes an event exactly
+  at midnight belong to one day only and avoids dependence on the server's or
+  cashier's local timezone.
 - The collection endpoint accepts only the exact `YYYY-MM-DD` date format and
   returns the time zone used to interpret the requested calendar day.
 

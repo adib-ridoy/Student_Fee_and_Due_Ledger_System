@@ -33,7 +33,7 @@ public sealed class DailyCollectionService(FeeLedgerDbContext dbContext) : IDail
             throw new LedgerException(LedgerErrorCode.NotFound, "Branch was not found.");
         }
 
-        // Convert local day boundaries once, then use a half-open UTC interval for database filtering.
+        // Convert Dhaka midnights to UTC; the half-open interval assigns exact midnight to one day only.
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(ReportTimeZoneId);
         var localStart = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
         var localEnd = date.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
@@ -91,6 +91,7 @@ public sealed class DailyCollectionService(FeeLedgerDbContext dbContext) : IDail
                 reversal.Reason))
             .ToList();
 
+        // Net collection reflects events processed on this day, not the current active state of receipts.
         var grossReceivedAmount = payments.Sum(payment => payment.Amount);
         var reversedAmount = reversals.Sum(reversal => reversal.Amount);
 

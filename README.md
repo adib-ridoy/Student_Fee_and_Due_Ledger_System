@@ -69,7 +69,7 @@ available in Development at <http://localhost:8080/openapi/v1.json>.
 | `POST /students/{studentId}/payments` | Record a payment and issue its receipt. |
 | `GET /payments/{paymentId}` | Read a payment receipt and reversal state. |
 | `POST /payments/{paymentId}/reversal` | Reverse a payment with an audit reason. |
-| `GET /branches/{branchId}/collections?date=YYYY-MM-DD` | Report gross payments, reversals, and net collection for a Bangladesh calendar day. |
+| `GET /branches/{branchId}/collections?date=YYYY-MM-DD` | Report receipts by received date and reversals by processing date in `Asia/Dhaka`, with gross, reversed, and net totals. |
 
 Create operations return `201 Created` with a `Location` header. Validation and
 business errors use Problem Details; expected status codes include `400`,

@@ -256,50 +256,66 @@ public class LedgerWorkflowTests : IAsyncLifetime
         Assert.Equal(0, noMatch.TotalCount);
     }
 
-    // The local-day report shows receipts and reversals separately, even when both occur that day.
+    // Dhaka midnight boundaries classify receipts and reversals by their own event dates.
     [Fact]
-    public async Task DailyCollectionSeparatesGrossReceiptsAndReversals()
+    public async Task DailyCollectionUsesDhakaDatesAndKeepsLaterReversalOnItsOwnDay()
     {
-        var payment = await CreatePaymentAsync(60);
-        await ReverseAsync(payment.Id, "Test a same-day collection reversal.");
+        var crossDayPayment = await CreatePaymentAsync(60);
+        await ReverseAsync(crossDayPayment.Id, "Test a next-day collection reversal.");
+        var sameDayPayment = await CreatePaymentAsync(60);
+        await ReverseAsync(sameDayPayment.Id, "Test a same-day collection reversal.");
 
-        var timeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Dhaka");
-        var receiptDate = DateOnly.FromDateTime(
-            TimeZoneInfo.ConvertTime(payment.ReceivedAtUtc, timeZone).DateTime);
-        var reversalDate = DateOnly.FromDateTime(
-            TimeZoneInfo.ConvertTime(payment.ReversedAtUtc!.Value, timeZone).DateTime);
+        // Pin both event timestamps so the test always covers exact Dhaka midnight boundaries.
+        await using (var updateContext = CreateDbContext())
+        {
+            var crossDayRecord = await updateContext.Payments
+                .SingleAsync(payment => payment.Id == crossDayPayment.Id);
+            crossDayRecord.ReceivedAtUtc = new DateTime(2026, 4, 4, 17, 59, 59, DateTimeKind.Utc);
+            crossDayRecord.ReversedAtUtc = new DateTime(2026, 4, 4, 18, 0, 0, DateTimeKind.Utc);
+
+            var sameDayRecord = await updateContext.Payments
+                .SingleAsync(payment => payment.Id == sameDayPayment.Id);
+            sameDayRecord.ReceivedAtUtc = new DateTime(2026, 4, 5, 18, 0, 0, DateTimeKind.Utc);
+            sameDayRecord.ReversedAtUtc = new DateTime(2026, 4, 5, 18, 1, 0, DateTimeKind.Utc);
+
+            await updateContext.SaveChangesAsync();
+        }
 
         await using var dbContext = CreateDbContext();
         var reportService = new DailyCollectionService(dbContext);
-        var receiptReport = await reportService.GetAsync(
+
+        // 17:59:59 UTC is 23:59:59 in Dhaka; the later reversal is exactly next-day midnight.
+        var receiptDay = await reportService.GetAsync(
             _branchId,
-            receiptDate,
+            new DateOnly(2026, 4, 4),
             CancellationToken.None);
+        Assert.Equal("Asia/Dhaka", receiptDay.TimeZone);
+        Assert.Equal(60, receiptDay.GrossReceivedAmount);
+        Assert.Equal(0, receiptDay.ReversedAmount);
+        Assert.Equal(60, receiptDay.NetCollectionAmount);
+        Assert.Equal(crossDayPayment.Id, Assert.Single(receiptDay.Payments).PaymentId);
+        Assert.Empty(receiptDay.ReversalEvents);
 
-        Assert.Equal("Asia/Dhaka", receiptReport.TimeZone);
-        Assert.Equal(60, receiptReport.GrossReceivedAmount);
-        Assert.Equal(payment.Id, Assert.Single(receiptReport.Payments).PaymentId);
+        var laterReversalDay = await reportService.GetAsync(
+            _branchId,
+            new DateOnly(2026, 4, 5),
+            CancellationToken.None);
+        Assert.Equal(0, laterReversalDay.GrossReceivedAmount);
+        Assert.Equal(60, laterReversalDay.ReversedAmount);
+        Assert.Equal(-60, laterReversalDay.NetCollectionAmount);
+        Assert.Empty(laterReversalDay.Payments);
+        Assert.Equal(crossDayPayment.Id, Assert.Single(laterReversalDay.ReversalEvents).PaymentId);
 
-        if (receiptDate == reversalDate)
-        {
-            Assert.Equal(60, receiptReport.ReversedAmount);
-            Assert.Equal(0, receiptReport.NetCollectionAmount);
-            Assert.Equal(payment.Id, Assert.Single(receiptReport.ReversalEvents).PaymentId);
-        }
-        else
-        {
-            Assert.Equal(0, receiptReport.ReversedAmount);
-            Assert.Equal(60, receiptReport.NetCollectionAmount);
-
-            var reversalReport = await reportService.GetAsync(
-                _branchId,
-                reversalDate,
-                CancellationToken.None);
-            Assert.Equal(0, reversalReport.GrossReceivedAmount);
-            Assert.Equal(60, reversalReport.ReversedAmount);
-            Assert.Equal(-60, reversalReport.NetCollectionAmount);
-            Assert.Equal(payment.Id, Assert.Single(reversalReport.ReversalEvents).PaymentId);
-        }
+        // A receipt exactly at Dhaka midnight belongs to the new day; its same-day reversal nets to zero.
+        var sameDay = await reportService.GetAsync(
+            _branchId,
+            new DateOnly(2026, 4, 6),
+            CancellationToken.None);
+        Assert.Equal(60, sameDay.GrossReceivedAmount);
+        Assert.Equal(60, sameDay.ReversedAmount);
+        Assert.Equal(0, sameDay.NetCollectionAmount);
+        Assert.Equal(sameDayPayment.Id, Assert.Single(sameDay.Payments).PaymentId);
+        Assert.Equal(sameDayPayment.Id, Assert.Single(sameDay.ReversalEvents).PaymentId);
     }
 
     // Reversal restores due, overpayment is rejected, and an already reversed payment conflicts.
