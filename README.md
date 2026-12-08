@@ -4,21 +4,22 @@ A web application for managing training-institute branches, programs, course
 fees, student enrollment, fee payments, payment reversals, receipts, and daily
 collection reports.
 
-The project is being built in stages. The current repository contains the
-backend and frontend starter scaffolds; fee-management workflows and database
-integration have not been implemented yet.
+The project is being built in stages. The backend currently has the initial
+PostgreSQL schema and health check; fee-management API workflows and the
+frontend/database integration have not been implemented yet.
 
 ## Technology
 
 - Backend: C# / ASP.NET Core Web API on .NET 10
 - Frontend: React 19, TypeScript, and Vite
-- Planned database: PostgreSQL
+- Database: PostgreSQL, managed with EF Core Code First migrations
 - Optional cache: Redis (only if justified; see [DECISIONS.md](DECISIONS.md))
 
 ## Prerequisites
 
 - .NET 10 SDK
 - Node.js 20.19+ or 22.12+, with npm
+- PostgreSQL
 
 ## Run locally (Windows PowerShell)
 
@@ -28,11 +29,44 @@ From the repository root:
 
 ```powershell
 dotnet restore .\backend\backend.csproj
+dotnet tool restore
+$env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=student_fee_ledger;Username=postgres;Password=YOUR_POSTGRES_PASSWORD"
+dotnet ef database update --project .\backend\backend.csproj
 dotnet run --project .\backend\backend.csproj --launch-profile http
 ```
 
-The starter API health check is at <http://localhost:8080/health>. OpenAPI is
+Create the empty `student_fee_ledger` database in PostgreSQL first. Replace
+`YOUR_POSTGRES_PASSWORD` with your local password. The environment variable
+applies only to this PowerShell session; never commit the connection string.
+
+For persistent local development secrets, initialize User Secrets once and set
+the connection string there instead:
+
+```powershell
+dotnet user-secrets init --project .\backend\backend.csproj
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=student_fee_ledger;Username=postgres;Password=YOUR_POSTGRES_PASSWORD" --project .\backend\backend.csproj
+```
+
+The API listens at <http://localhost:8080>. `GET /health` checks database
+connectivity and returns HTTP 503 when PostgreSQL is unavailable. OpenAPI is
 available in Development at <http://localhost:8080/openapi/v1.json>.
+
+### Database migrations
+
+The initial schema migration is in `backend/Data/Migrations`. After setting
+`ConnectionStrings__DefaultConnection`, apply it with:
+
+```powershell
+dotnet tool restore
+dotnet ef database update --project .\backend\backend.csproj
+```
+
+After changing the EF Core model, create a migration and apply it:
+
+```powershell
+dotnet ef migrations add DescribeSchemaChange --project .\backend\backend.csproj --output-dir Data\Migrations
+dotnet ef database update --project .\backend\backend.csproj
+```
 
 ### Frontend
 
@@ -47,9 +81,7 @@ npm.cmd run dev
 Open the local URL printed by Vite (normally <http://localhost:5173>).
 
 The frontend backend URL will be configured with `VITE_API_BASE_URL` when API
-integration is added. PostgreSQL and Redis environment variable names and setup
-will be documented when those integrations are implemented; they are not
-required to run the current scaffold.
+integration is added. Redis is intentionally deferred and is not required.
 
 ## Validation
 

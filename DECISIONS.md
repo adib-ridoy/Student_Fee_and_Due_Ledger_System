@@ -20,9 +20,10 @@ assignment's stated scope.
 
 - Backend: C# on .NET 8 or newer; frontend: React 18 or newer; database:
   PostgreSQL.
-- Backend listens on `http://localhost:8080`. Database and optional Redis
-  connection details, and the frontend's backend URL, are configured through
-  environment variables.
+- Use EF Core Code First migrations with the Npgsql PostgreSQL provider.
+- Backend listens on `http://localhost:8080`. The PostgreSQL connection is
+  configured through `ConnectionStrings__DefaultConnection`; the frontend's
+  backend URL will use an environment variable when API integration is added.
 - `discountPercent` is between 0 and 100 inclusive.
 - Calculate discount from the combined fee of the selected courses:
   `round(totalFee * discountPercent / 100)` to a whole taka. Payable is
@@ -46,6 +47,8 @@ assignment's stated scope.
 
 - The initial scaffold uses .NET 10, React 19, and TypeScript, all within the
   specification's minimum versions.
+- Redis is deferred until the end of the project and will only be added if a
+  concrete caching need is identified. PostgreSQL remains the source of truth.
 
 ### Enrollment and money
 
