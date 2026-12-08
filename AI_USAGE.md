@@ -15,6 +15,10 @@ GitHub Copilot (Copilot SDK in VS Code) was used as an AI coding assistant.
   latest package and NuGet rejected it for this .NET 10 project (`NU1202`).
   The provider was pinned to a compatible EF Core 10 release, then the backend
   build and migration generation were verified.
+- Assisted with implementing fee calculations, enrollment snapshots, payment
+  and reversal services, transactional receipt allocation, and focused tests.
+  PostgreSQL integration tests exercise due enforcement and concurrent ledger
+  updates against a dedicated test database.
 - An initial frontend dependency-install command ran from the repository root
   and failed because `package.json` is inside `frontend/`. The npm error exposed
   the wrong working directory; installation succeeded when rerun with
@@ -24,11 +28,11 @@ GitHub Copilot (Copilot SDK in VS Code) was used as an AI coding assistant.
 
 - Compare AI-assisted changes against the assignment brief and the decisions
   document before accepting them.
-- Run the documented backend build and frontend build/lint commands after
-  changes; add and run focused tests as business features are implemented.
+- Run the documented backend build, PostgreSQL-backed test suite, and frontend
+  build/lint commands after changes.
 - Review the diff manually. Do not treat generated or AI-assisted code as
   verified until these checks pass.
-- Current scaffold checks passed: backend build, frontend build and lint, and
-  a request to the backend health endpoint. No application code defect has
-  been identified so far. Record any further issue, how it was found, and its
-  correction here as work continues.
+- Step 4 validation passed: backend build and formatting check, 19 unit and
+  PostgreSQL workflow tests, including concurrent payment/reversal cases.
+  Record any further issue, how it was found, and its correction here as work
+  continues.

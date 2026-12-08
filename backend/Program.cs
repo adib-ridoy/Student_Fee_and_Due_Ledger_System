@@ -1,4 +1,6 @@
 using backend.Data;
+using backend.Application.Errors;
+using backend.Application.Services;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,10 +13,16 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<FeeLedgerDbContext>(options =>
     options.UseNpgsql(connectionString));
 
+builder.Services.AddScoped<StudentEnrollmentService>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddExceptionHandler<LedgerExceptionHandler>();
+builder.Services.AddProblemDetails();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {

@@ -1,0 +1,11 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace backend.Contracts.Payments;
+
+// Restricts payment input to a positive whole-taka amount.
+public class CreatePaymentRequest
+{
+    /// <summary>The amount to collect; it must not exceed the student's current due.</summary>
+    [Range(1, int.MaxValue)]
+    public int Amount { get; init; }
+}

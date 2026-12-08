@@ -4,9 +4,9 @@ A web application for managing training-institute branches, programs, course
 fees, student enrollment, fee payments, payment reversals, receipts, and daily
 collection reports.
 
-The project is being built in stages. The backend currently has the initial
-PostgreSQL schema and health check; fee-management API workflows and the
-frontend/database integration have not been implemented yet.
+The project is being built in stages. The backend currently includes the
+PostgreSQL schema and enrollment/payment workflows; setup APIs and frontend
+integration are still to come.
 
 ## Technology
 
@@ -51,6 +51,18 @@ The API listens at <http://localhost:8080>. `GET /health` checks database
 connectivity and returns HTTP 503 when PostgreSQL is unavailable. OpenAPI is
 available in Development at <http://localhost:8080/openapi/v1.json>.
 
+### Implemented ledger endpoints
+
+- `POST /students` — enrolls a student and snapshots selected course fees.
+- `GET /students/{studentId}` — returns fee totals, paid amount, due, and
+  payment history.
+- `POST /students/{studentId}/payments` — records a payment and returns its
+  receipt.
+- `POST /payments/{paymentId}/reversal` — reverses a payment with a reason.
+
+Expected business errors return `400`, `404`, `409`, or `422` as documented in
+[DECISIONS.md](DECISIONS.md).
+
 ### Database migrations
 
 The initial schema migration is in `backend/Data/Migrations`. After setting
@@ -89,18 +101,22 @@ From the repository root:
 
 ```powershell
 dotnet build .\backend\backend.csproj
+$env:FEE_LEDGER_TEST_CONNECTION_STRING = "Host=localhost;Port=5432;Database=student_fee_ledger_tests;Username=postgres;Password=YOUR_POSTGRES_PASSWORD"
+dotnet test .\backend.tests\backend.tests.csproj
 npm.cmd --prefix .\frontend run build
 npm.cmd --prefix .\frontend run lint
 ```
 
-There are no automated test projects in the starter scaffold yet. Add focused
-backend and frontend tests with the related application features, then document
-their commands here.
+The backend tests use and clean up records in the dedicated
+`student_fee_ledger_tests` database. They apply the project migrations
+automatically; do not point this test connection at a development or production
+database.
 
 ## Project structure
 
 ```text
 backend/       ASP.NET Core API
+backend.tests/ Backend unit and PostgreSQL workflow tests
 frontend/      React + TypeScript web app
 DECISIONS.md   Scope, assumptions, and trade-offs
 AI_USAGE.md    AI tools used and review notes

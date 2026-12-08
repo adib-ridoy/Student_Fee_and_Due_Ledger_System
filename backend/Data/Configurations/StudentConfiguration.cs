@@ -10,6 +10,7 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
     // Applies enrollment snapshots and branch/program integrity constraints.
     public void Configure(EntityTypeBuilder<Student> builder)
     {
+        // Keep percentage bounds and the saved fee arithmetic valid even for direct database writes.
         builder.ToTable("Students", table =>
         {
             table.HasCheckConstraint(
@@ -21,14 +22,18 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
                 "AND \"PayableAmount\" = \"TotalFeeAtEnrollment\" - \"DiscountAmount\"");
         });
 
+        // These alternate keys are targets for the student-course and payment composite foreign keys.
         builder.HasKey(student => student.Id);
         builder.HasAlternateKey(student => new { student.Id, student.ProgramId });
         builder.HasAlternateKey(student => new { student.BranchId, student.Id });
         builder.Property(student => student.Name).HasMaxLength(160).IsRequired();
         builder.Property(student => student.Mobile).HasMaxLength(32).IsRequired();
         builder.Property(student => student.DiscountPercent).HasPrecision(5, 2);
+
+        // Support student lookup by the mobile number shown in the UI.
         builder.HasIndex(student => student.Mobile);
 
+        // Enrollment is tied to one branch and only to a program owned by that branch.
         builder
             .HasOne(student => student.Branch)
             .WithMany(branch => branch.Students)

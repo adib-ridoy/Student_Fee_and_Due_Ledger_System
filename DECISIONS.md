@@ -26,8 +26,9 @@ assignment's stated scope.
   backend URL will use an environment variable when API integration is added.
 - `discountPercent` is between 0 and 100 inclusive.
 - Calculate discount from the combined fee of the selected courses:
-  `round(totalFee * discountPercent / 100)` to a whole taka. Payable is
-  `totalFee - discount`.
+  `round(totalFee * discountPercent / 100)` to a whole taka using
+  `MidpointRounding.AwayFromZero`. Percentages may have up to two decimal
+  places. Payable is `totalFee - discount`.
 - Changing a course's current fee does not change existing students'
   enrollment-time fees, discounts, payable amounts, or dues.
 - Due is payable minus non-reversed payments. A payment that exceeds the

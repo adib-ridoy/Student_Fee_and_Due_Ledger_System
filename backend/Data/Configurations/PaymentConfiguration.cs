@@ -10,6 +10,7 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
     // Applies receipt uniqueness, positive amounts, and reversal invariants.
     public void Configure(EntityTypeBuilder<Payment> builder)
     {
+        // Enforce receipt format, positive amounts, and complete reversal audit data in PostgreSQL.
         builder.ToTable("Payments", table =>
         {
             table.HasCheckConstraint("CK_Payments_Amount_Positive", "\"Amount\" > 0");
@@ -29,11 +30,17 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.HasKey(payment => payment.Id);
         builder.Property(payment => payment.ReceiptNumber).HasMaxLength(10).IsRequired();
         builder.Property(payment => payment.ReversalReason).HasMaxLength(500);
+
+        // Store UTC instants using PostgreSQL's timezone-aware timestamp type.
         builder.Property(payment => payment.ReceivedAtUtc).HasColumnType("timestamp with time zone");
         builder.Property(payment => payment.ReversedAtUtc).HasColumnType("timestamp with time zone");
+
+        // Receipt uniqueness is global because each receipt embeds its unique branch code.
         builder.HasIndex(payment => payment.ReceiptNumber).IsUnique();
+
         builder.HasIndex(payment => new { payment.BranchId, payment.ReceivedAtUtc });
 
+        // This composite FK guarantees the payment branch matches the student's branch.
         builder
             .HasOne(payment => payment.Student)
             .WithMany(student => student.Payments)
