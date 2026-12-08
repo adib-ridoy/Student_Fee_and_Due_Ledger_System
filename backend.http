@@ -1,0 +1,100 @@
+@baseUrl = http://localhost:8080
+# Replace these IDs with values returned by the corresponding create requests.
+@branchId = 00000000-0000-0000-0000-000000000001
+@programId = 00000000-0000-0000-0000-000000000002
+@courseId = 00000000-0000-0000-0000-000000000003
+@studentId = 00000000-0000-0000-0000-000000000004
+@paymentId = 00000000-0000-0000-0000-000000000005
+
+### Create a branch; copy its returned ID for the program request.
+POST {{baseUrl}}/branches
+Content-Type: application/json
+
+{
+  "name": "Dhanmondi Branch"
+}
+
+### List branches and their unique receipt codes.
+GET {{baseUrl}}/branches
+
+### Read one branch (also the resource location returned after creation).
+GET {{baseUrl}}/branches/{{branchId}}
+
+### Create a program and its initial courses in one request.
+POST {{baseUrl}}/programs
+Content-Type: application/json
+
+{
+  "branchId": "{{branchId}}",
+  "name": "Software Development",
+  "courses": [
+    {
+      "name": "C# Fundamentals",
+      "currentFee": 12000
+    },
+    {
+      "name": "ASP.NET Core",
+      "currentFee": 18000
+    }
+  ]
+}
+
+### List programs with their courses and current fees.
+GET {{baseUrl}}/programs
+
+### Read one program and its current catalog.
+GET {{baseUrl}}/programs/{{programId}}
+
+### Change only the catalog fee; existing student snapshots remain unchanged.
+PATCH {{baseUrl}}/courses/{{courseId}}
+Content-Type: application/json
+
+{
+  "currentFee": 15000
+}
+
+### Enroll a student using distinct courses from the selected branch program.
+POST {{baseUrl}}/students
+Content-Type: application/json
+
+{
+  "branchId": "{{branchId}}",
+  "programId": "{{programId}}",
+  "name": "Ayesha Rahman",
+  "mobile": "01700000000",
+  "discountPercent": 10,
+  "courseIds": [
+    "{{courseId}}"
+  ]
+}
+
+### List student balances; pageSize is limited to 100.
+GET {{baseUrl}}/students?page=1&pageSize=50
+
+### Read a student's complete fee and payment ledger.
+GET {{baseUrl}}/students/{{studentId}}
+
+### Collect a payment that does not exceed the current due.
+POST {{baseUrl}}/students/{{studentId}}/payments
+Content-Type: application/json
+
+{
+  "amount": 5000
+}
+
+### Read the payment receipt and current reversal state.
+GET {{baseUrl}}/payments/{{paymentId}}
+
+### Reverse a payment once and retain the audit reason.
+POST {{baseUrl}}/payments/{{paymentId}}/reversal
+Content-Type: application/json
+
+{
+  "reason": "Payment was entered against the wrong student."
+}
+
+### Report gross receipts, reversals, and net collection for a Dhaka calendar day.
+GET {{baseUrl}}/branches/{{branchId}}/collections?date=2026-12-08
+
+### Invalid report-date example; expects a Problem Details 400 response.
+GET {{baseUrl}}/branches/{{branchId}}/collections?date=08-12-2026

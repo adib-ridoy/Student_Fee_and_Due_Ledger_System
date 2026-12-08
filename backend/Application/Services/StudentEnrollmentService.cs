@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace backend.Application.Services;
 
 // Coordinates enrollment snapshots and student-ledger reads.
-public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext)
+public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : IStudentEnrollmentService
 {
     // Validates the chosen branch/program/course combination and persists the fee snapshot.
     public async Task<StudentLedgerResponse> EnrollAsync(
@@ -150,9 +150,95 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext)
                     payment.Id,
                     payment.Amount,
                     payment.ReceiptNumber,
-                    payment.ReceivedAtUtc,
-                    payment.ReversedAtUtc,
+                    AsUtcOffset(payment.ReceivedAtUtc),
+                    payment.ReversedAtUtc is null
+                        ? null
+                        : AsUtcOffset(payment.ReversedAtUtc.Value),
                     payment.ReversalReason))
                 .ToList());
+    }
+
+    // Returns a bounded student page and calculates due using only payments still active.
+    public async Task<StudentListPageResponse> GetPageAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        if (page < 1 || pageSize is < 1 or > 100)
+        {
+            throw new LedgerException(
+                LedgerErrorCode.InvalidRequest,
+                "Page must be positive and pageSize must be between 1 and 100.");
+        }
+
+        var skip = (long)(page - 1) * pageSize;
+        if (skip > int.MaxValue)
+        {
+            throw new LedgerException(
+                LedgerErrorCode.InvalidRequest,
+                "The requested student page is out of range.");
+        }
+
+        // Count separately so the client can show paging controls without loading every student.
+        var totalCount = await dbContext.Students.LongCountAsync(cancellationToken);
+        var students = await dbContext.Students
+            .AsNoTracking()
+            .OrderBy(student => student.Name)
+            .ThenBy(student => student.Id)
+            .Skip((int)skip)
+            .Take(pageSize)
+            .Select(student => new
+            {
+                student.Id,
+                student.BranchId,
+                BranchName = student.Branch.Name,
+                student.ProgramId,
+                ProgramName = student.Program.Name,
+                student.Name,
+                student.Mobile,
+                student.DiscountPercent,
+                student.PayableAmount
+            })
+            .ToListAsync(cancellationToken);
+
+        // Aggregate only the selected students, excluding reversals from their current balance.
+        var studentIds = students.Select(student => student.Id).ToArray();
+        var paidAmounts = await dbContext.Payments
+            .AsNoTracking()
+            .Where(payment =>
+                studentIds.Contains(payment.StudentId) &&
+                payment.ReversedAtUtc == null)
+            .GroupBy(payment => payment.StudentId)
+            .Select(group => new
+            {
+                StudentId = group.Key,
+                Amount = group.Sum(payment => (long)payment.Amount)
+            })
+            .ToDictionaryAsync(value => value.StudentId, value => value.Amount, cancellationToken);
+
+        var items = students.Select(student =>
+        {
+            var paidAmount = paidAmounts.GetValueOrDefault(student.Id);
+            return new StudentListItemResponse(
+                student.Id,
+                student.BranchId,
+                student.BranchName,
+                student.ProgramId,
+                student.ProgramName,
+                student.Name,
+                student.Mobile,
+                student.DiscountPercent,
+                student.PayableAmount,
+                paidAmount,
+                student.PayableAmount - paidAmount);
+        }).ToList();
+
+        return new StudentListPageResponse(items, page, pageSize, totalCount);
+    }
+
+    private static DateTimeOffset AsUtcOffset(DateTime value)
+    {
+        // Database timestamps are UTC; expose the offset explicitly in API JSON.
+        return new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc));
     }
 }

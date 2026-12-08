@@ -2,8 +2,8 @@ using System.ComponentModel.DataAnnotations;
 
 namespace backend.Contracts.Students;
 
-// Describes the enrollment fields a cashier is allowed to submit.
-public class CreateStudentRequest
+/// <summary>Describes the enrollment fields a cashier is allowed to submit.</summary>
+public sealed record CreateStudentRequest
 {
     /// <summary>Identifies the branch where the student is enrolling.</summary>
     [Required]

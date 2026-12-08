@@ -9,11 +9,14 @@ namespace backend.Controllers;
 [ApiController]
 [Route("students")]
 public class StudentsController(
-    StudentEnrollmentService enrollmentService,
-    PaymentService paymentService) : ControllerBase
+    IStudentEnrollmentService enrollmentService,
+    IPaymentService paymentService) : ControllerBase
 {
-    // Creates an enrollment using current course fees and stores their snapshots.
+    /// <summary>Creates an enrollment using current course fees and stores fee snapshots.</summary>
     [HttpPost]
+    [ProducesResponseType<StudentLedgerResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StudentLedgerResponse>> Create(
         CreateStudentRequest request,
         CancellationToken cancellationToken)
@@ -22,8 +25,10 @@ public class StudentsController(
         return CreatedAtAction(nameof(GetById), new { studentId = student.Id }, student);
     }
 
-    // Returns fee snapshots, active paid total, due, and payment audit history.
-    [HttpGet("{studentId:guid}", Name = nameof(GetById))]
+    /// <summary>Returns fee snapshots, active paid total, due, and payment audit history.</summary>
+    [HttpGet("{studentId:guid}", Name = "GetStudentById")]
+    [ProducesResponseType<StudentLedgerResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StudentLedgerResponse>> GetById(
         Guid studentId,
         CancellationToken cancellationToken)
@@ -32,8 +37,26 @@ public class StudentsController(
         return Ok(student);
     }
 
-    // Records a payment only after rechecking due inside a serialized transaction.
+    /// <summary>Returns a page of students with active paid totals and current due amounts.</summary>
+    [HttpGet]
+    [ProducesResponseType<StudentListPageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<StudentListPageResponse>> GetAll(
+        CancellationToken cancellationToken,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50)
+    {
+        // Keep list responses bounded while letting clients navigate the complete student register.
+        var students = await enrollmentService.GetPageAsync(page, pageSize, cancellationToken);
+        return Ok(students);
+    }
+
+    /// <summary>Records a payment only after rechecking due inside a serialized transaction.</summary>
     [HttpPost("{studentId:guid}/payments")]
+    [ProducesResponseType<PaymentResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<PaymentResponse>> CreatePayment(
         Guid studentId,
         CreatePaymentRequest request,
@@ -43,6 +66,10 @@ public class StudentsController(
             studentId,
             request.Amount,
             cancellationToken);
-        return Ok(payment);
+        return CreatedAtAction(
+            nameof(PaymentsController.GetById),
+            "Payments",
+            new { paymentId = payment.Id },
+            payment);
     }
 }

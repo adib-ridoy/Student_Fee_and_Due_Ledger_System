@@ -29,6 +29,10 @@ public class LedgerExceptionHandlerTests
         // The serialized problem body confirms this was handled as a client-visible error.
         Assert.True(handled);
         Assert.Equal(expectedStatusCode, context.Response.StatusCode);
+        Assert.StartsWith(
+            "application/problem+json",
+            context.Response.ContentType,
+            StringComparison.OrdinalIgnoreCase);
         Assert.True(responseBody.Length > 0);
     }
 }

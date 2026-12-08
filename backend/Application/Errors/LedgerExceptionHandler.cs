@@ -34,11 +34,15 @@ public sealed class LedgerExceptionHandler : IExceptionHandler
         await httpContext.Response.WriteAsJsonAsync(
             new ProblemDetails
             {
+                Type = "about:blank",
                 Status = statusCode,
                 Title = title,
-                Detail = ledgerException.Message
+                Detail = ledgerException.Message,
+                Instance = httpContext.Request.Path
             },
-            cancellationToken);
+            options: null,
+            contentType: "application/problem+json",
+            cancellationToken: cancellationToken);
 
         return true;
     }

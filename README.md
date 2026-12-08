@@ -4,9 +4,10 @@ A web application for managing training-institute branches, programs, course
 fees, student enrollment, fee payments, payment reversals, receipts, and daily
 collection reports.
 
-The project is being built in stages. The backend currently includes the
-PostgreSQL schema and enrollment/payment workflows; setup APIs and frontend
-integration are still to come.
+The project is being built in stages. The backend includes the PostgreSQL
+schema and APIs for branch/program/course setup, enrollment, student balances,
+payments, reversals, receipts, and daily collection reports. Frontend API
+integration is still to come.
 
 ## Technology
 
@@ -51,17 +52,30 @@ The API listens at <http://localhost:8080>. `GET /health` checks database
 connectivity and returns HTTP 503 when PostgreSQL is unavailable. OpenAPI is
 available in Development at <http://localhost:8080/openapi/v1.json>.
 
-### Implemented ledger endpoints
+### API endpoints
 
-- `POST /students` — enrolls a student and snapshots selected course fees.
-- `GET /students/{studentId}` — returns fee totals, paid amount, due, and
-  payment history.
-- `POST /students/{studentId}/payments` — records a payment and returns its
-  receipt.
-- `POST /payments/{paymentId}/reversal` — reverses a payment with a reason.
+| Method and route | Purpose |
+| --- | --- |
+| `POST /branches` | Create a branch and allocate its receipt code. |
+| `GET /branches` | List branches. |
+| `GET /branches/{branchId}` | Read one branch and support the create response's `Location`. |
+| `POST /programs` | Create a program with its initial courses and fees. |
+| `GET /programs` | List programs, courses, and current fees. |
+| `GET /programs/{programId}` | Read one program and its current catalog. |
+| `PATCH /courses/{courseId}` | Change the fee used for future enrollments. |
+| `POST /students` | Enroll a student and snapshot selected course fees. |
+| `GET /students?page=1&pageSize=50` | List students with active paid totals and due (maximum page size: 100). |
+| `GET /students/{studentId}` | Read enrollment totals, due, selected courses, and payment history. |
+| `POST /students/{studentId}/payments` | Record a payment and issue its receipt. |
+| `GET /payments/{paymentId}` | Read a payment receipt and reversal state. |
+| `POST /payments/{paymentId}/reversal` | Reverse a payment with an audit reason. |
+| `GET /branches/{branchId}/collections?date=YYYY-MM-DD` | Report gross payments, reversals, and net collection for a Bangladesh calendar day. |
 
-Expected business errors return `400`, `404`, `409`, or `422` as documented in
-[DECISIONS.md](DECISIONS.md).
+Create operations return `201 Created` with a `Location` header. Validation and
+business errors use Problem Details; expected status codes include `400`,
+`404`, `409`, and `422` as documented in [DECISIONS.md](DECISIONS.md). Sample
+requests for every endpoint are in [backend.http](backend.http). In Development,
+the OpenAPI document is available at <http://localhost:8080/openapi/v1.json>.
 
 ### Database migrations
 

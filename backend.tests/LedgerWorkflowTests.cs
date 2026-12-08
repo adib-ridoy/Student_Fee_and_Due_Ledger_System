@@ -1,6 +1,9 @@
 using backend.Application.Errors;
 using backend.Application.Services;
+using backend.Contracts.Branches;
+using backend.Contracts.Courses;
 using backend.Contracts.Payments;
+using backend.Contracts.Programs;
 using backend.Contracts.Students;
 using backend.Data;
 using backend.Models;
@@ -18,6 +21,9 @@ public class LedgerWorkflowTests : IAsyncLifetime
     private readonly Guid _branchId;
     private readonly Guid _programId;
     private readonly Guid _courseId;
+    private readonly List<Guid> _additionalBranchIds = [];
+    private readonly List<Guid> _additionalProgramIds = [];
+    private readonly List<Guid> _additionalCourseIds = [];
     private Guid _studentId;
     private bool _testDataCreated;
 
@@ -51,6 +57,10 @@ public class LedgerWorkflowTests : IAsyncLifetime
 
         // Keep the test schema aligned with the application by applying its real migrations.
         await dbContext.Database.MigrateAsync();
+
+        // Use the same branch-table lock as the API while reserving a fixture receipt prefix.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await dbContext.Database.ExecuteSqlRawAsync("LOCK TABLE \"Branches\" IN EXCLUSIVE MODE");
 
         // Branch codes are unique, so reserve an unused code for this isolated test fixture.
         var usedBranchCodes = await dbContext.Branches
@@ -88,6 +98,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
 
         dbContext.AddRange(branch, program, course);
         await dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
         _testDataCreated = true;
 
         // Enroll against a known fee and discount so tests can assert exact ledger values.
@@ -120,6 +131,9 @@ public class LedgerWorkflowTests : IAsyncLifetime
         var payments = await dbContext.Payments
             .Where(payment => payment.BranchId == _branchId)
             .ToListAsync();
+        var additionalBranches = await dbContext.Branches
+            .Where(branch => _additionalBranchIds.Contains(branch.Id))
+            .ToListAsync();
         var students = await dbContext.Students
             .Where(student => student.BranchId == _branchId)
             .ToListAsync();
@@ -128,10 +142,10 @@ public class LedgerWorkflowTests : IAsyncLifetime
             .Where(studentCourse => studentIds.Contains(studentCourse.StudentId))
             .ToListAsync();
         var courses = await dbContext.Courses
-            .Where(course => course.Id == _courseId)
+            .Where(course => course.Id == _courseId || _additionalCourseIds.Contains(course.Id))
             .ToListAsync();
         var programs = await dbContext.Programs
-            .Where(program => program.Id == _programId)
+            .Where(program => program.Id == _programId || _additionalProgramIds.Contains(program.Id))
             .ToListAsync();
         var branches = await dbContext.Branches
             .Where(branch => branch.Id == _branchId)
@@ -143,6 +157,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
         dbContext.RemoveRange(courses);
         dbContext.RemoveRange(programs);
         dbContext.RemoveRange(branches);
+        dbContext.RemoveRange(additionalBranches);
         await dbContext.SaveChangesAsync();
     }
 
@@ -152,9 +167,10 @@ public class LedgerWorkflowTests : IAsyncLifetime
     {
         await using (var dbContext = CreateDbContext())
         {
-            var course = await dbContext.Courses.SingleAsync(value => value.Id == _courseId);
-            course.CurrentFee = 900;
-            await dbContext.SaveChangesAsync();
+            await new CatalogService(dbContext).UpdateCourseFeeAsync(
+                _courseId,
+                new UpdateCourseFeeRequest { CurrentFee = 900 },
+                CancellationToken.None);
         }
 
         await using var readContext = CreateDbContext();
@@ -166,6 +182,119 @@ public class LedgerWorkflowTests : IAsyncLifetime
         Assert.Equal(50, ledger.DiscountAmount);
         Assert.Equal(150, ledger.PayableAmount);
         Assert.Equal(200, Assert.Single(ledger.Courses).FeeAtEnrollment);
+    }
+
+    // Branch creation serializes code allocation and returns a unique two-digit receipt prefix.
+    [Fact]
+    public async Task BranchCreationAllocatesNextUnusedReceiptCode()
+    {
+        async Task<BranchResponse> CreateBranchAsync(string name)
+        {
+            await using var dbContext = CreateDbContext();
+            return await new CatalogService(dbContext).CreateBranchAsync(
+                new CreateBranchRequest { Name = name },
+                CancellationToken.None);
+        }
+
+        var responses = await Task.WhenAll(
+            CreateBranchAsync("Additional test branch one"),
+            CreateBranchAsync("Additional test branch two"));
+        _additionalBranchIds.AddRange(responses.Select(response => response.Id));
+
+        Assert.All(responses, response => Assert.Matches("^[0-9]{2}$", response.Code));
+        Assert.Equal(2, responses.Select(response => response.Code).Distinct().Count());
+        var existingCode = await GetBranchCodeAsync();
+        Assert.All(responses, response => Assert.NotEqual(existingCode, response.Code));
+    }
+
+    // A program is created with its courses, and both are returned with current catalog fees.
+    [Fact]
+    public async Task ProgramCreationReturnsItsCourseCatalog()
+    {
+        await using var dbContext = CreateDbContext();
+        var response = await new CatalogService(dbContext).CreateProgramAsync(
+            new CreateProgramRequest
+            {
+                BranchId = _branchId,
+                Name = "Additional test program",
+                Courses =
+                [
+                    new CreateProgramCourseRequest
+                    {
+                        Name = "Additional test course",
+                        CurrentFee = 750
+                    }
+                ]
+            },
+            CancellationToken.None);
+        _additionalProgramIds.Add(response.Id);
+        _additionalCourseIds.Add(Assert.Single(response.Courses).Id);
+
+        Assert.Equal("Ledger test branch", response.BranchName);
+        Assert.Equal(750, Assert.Single(response.Courses).CurrentFee);
+    }
+
+    // Student list balances are based on active payments and do not count a reversed receipt.
+    [Fact]
+    public async Task StudentPageShowsCurrentPaidAmountAndDue()
+    {
+        var payment = await CreatePaymentAsync(60);
+        await ReverseAsync(payment.Id, "Restore the test student's due.");
+
+        await using var dbContext = CreateDbContext();
+        var page = await new StudentEnrollmentService(dbContext)
+            .GetPageAsync(1, 50, CancellationToken.None);
+        var student = Assert.Single(page.Items, item => item.Id == _studentId);
+
+        Assert.Equal(0, student.PaidAmount);
+        Assert.Equal(150, student.DueAmount);
+        Assert.True(page.TotalCount >= 1);
+    }
+
+    // The local-day report shows receipts and reversals separately, even when both occur that day.
+    [Fact]
+    public async Task DailyCollectionSeparatesGrossReceiptsAndReversals()
+    {
+        var payment = await CreatePaymentAsync(60);
+        await ReverseAsync(payment.Id, "Test a same-day collection reversal.");
+
+        var timeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Dhaka");
+        var receiptDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(payment.ReceivedAtUtc, timeZone).DateTime);
+        var reversalDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(payment.ReversedAtUtc!.Value, timeZone).DateTime);
+
+        await using var dbContext = CreateDbContext();
+        var reportService = new DailyCollectionService(dbContext);
+        var receiptReport = await reportService.GetAsync(
+            _branchId,
+            receiptDate,
+            CancellationToken.None);
+
+        Assert.Equal("Asia/Dhaka", receiptReport.TimeZone);
+        Assert.Equal(60, receiptReport.GrossReceivedAmount);
+        Assert.Equal(payment.Id, Assert.Single(receiptReport.Payments).PaymentId);
+
+        if (receiptDate == reversalDate)
+        {
+            Assert.Equal(60, receiptReport.ReversedAmount);
+            Assert.Equal(0, receiptReport.NetCollectionAmount);
+            Assert.Equal(payment.Id, Assert.Single(receiptReport.ReversalEvents).PaymentId);
+        }
+        else
+        {
+            Assert.Equal(0, receiptReport.ReversedAmount);
+            Assert.Equal(60, receiptReport.NetCollectionAmount);
+
+            var reversalReport = await reportService.GetAsync(
+                _branchId,
+                reversalDate,
+                CancellationToken.None);
+            Assert.Equal(0, reversalReport.GrossReceivedAmount);
+            Assert.Equal(60, reversalReport.ReversedAmount);
+            Assert.Equal(-60, reversalReport.NetCollectionAmount);
+            Assert.Equal(payment.Id, Assert.Single(reversalReport.ReversalEvents).PaymentId);
+        }
     }
 
     // Reversal restores due, overpayment is rejected, and an already reversed payment conflicts.

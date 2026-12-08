@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace backend.Application.Services;
 
 // Serializes a student's payment ledger and allocates branch-scoped receipts.
-public sealed class PaymentService(FeeLedgerDbContext dbContext)
+public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentService
 {
     private const int MaximumReceiptSequence = 99_999_999;
 
@@ -146,6 +146,19 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext)
         return ToResponse(payment);
     }
 
+    // Provides a read-only receipt lookup for clients and POST Location headers.
+    public async Task<PaymentResponse?> GetAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken)
+    {
+        // Project the payment without loading EF relationships or exposing persistence entities.
+        var payment = await dbContext.Payments
+            .AsNoTracking()
+            .SingleOrDefaultAsync(value => value.Id == paymentId, cancellationToken);
+
+        return payment is null ? null : ToResponse(payment);
+    }
+
     private async Task<Student?> LockStudentAsync(
         Guid studentId,
         CancellationToken cancellationToken)
@@ -214,8 +227,16 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext)
             payment.BranchId,
             payment.Amount,
             payment.ReceiptNumber,
-            payment.ReceivedAtUtc,
-            payment.ReversedAtUtc,
+            AsUtcOffset(payment.ReceivedAtUtc),
+            payment.ReversedAtUtc is null
+                ? null
+                : AsUtcOffset(payment.ReversedAtUtc.Value),
             payment.ReversalReason);
+    }
+
+    private static DateTimeOffset AsUtcOffset(DateTime value)
+    {
+        // Database timestamps are UTC; expose the offset explicitly in API JSON.
+        return new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc));
     }
 }

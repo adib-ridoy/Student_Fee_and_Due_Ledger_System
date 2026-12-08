@@ -1,6 +1,6 @@
 namespace backend.Contracts.Payments;
 
-// Returns the receipt and audit state without exposing persistence entities.
+/// <summary>Returns the receipt and audit state without exposing persistence entities.</summary>
 /// <param name="Id">The payment identifier.</param>
 /// <param name="StudentId">The student whose ledger received the payment.</param>
 /// <param name="BranchId">The branch whose receipt sequence issued the receipt.</param>
@@ -15,6 +15,6 @@ public sealed record PaymentResponse(
     Guid BranchId,
     int Amount,
     string ReceiptNumber,
-    DateTime ReceivedAtUtc,
-    DateTime? ReversedAtUtc,
+    DateTimeOffset ReceivedAtUtc,
+    DateTimeOffset? ReversedAtUtc,
     string? ReversalReason);

@@ -72,6 +72,9 @@ assignment's stated scope.
   Assign each branch a unique code when it is created; codes are not reused.
   Allocate the next sequence transactionally and never reuse a receipt number,
   including after a reversal. This limits the system to 99 branches.
+- Branch creation serializes code allocation and advances from the greatest
+  existing code. There is no branch-deletion endpoint, so an assigned prefix
+  cannot be freed and reused through the application.
 - A reversal cancels the full payment; partial reversals are not supported.
   Record the reversal time and reason, and require a non-blank reason in the UI.
 - Process payment creation and reversal in a database transaction that locks
@@ -88,6 +91,8 @@ assignment's stated scope.
 - A later reversal appears on its reversal date; it does not rewrite the
   original payment-date report. Reversed payments do not count toward the
   student's current paid total or reduce their current due.
+- The collection endpoint accepts only the exact `YYYY-MM-DD` date format and
+  returns the time zone used to interpret the requested calendar day.
 
 ### Validation and API behavior
 
@@ -99,6 +104,38 @@ assignment's stated scope.
   HTTP 422 for a validly formed payment that exceeds the due.
 - Return clear, user-safe error messages. Do not expose stack traces or
   database details to the UI.
+- Create endpoints return `201 Created` and a `Location` header; catalog name
+  conflicts return `409 Conflict`. Student listing is ordered by name and
+  paged with a default page size of 50 and a maximum page size of 100.
+- Expected validation and business failures use RFC 7807 Problem Details so
+  clients receive the same structured error shape across endpoints.
+
+### API contract choices beyond the endpoint list
+
+- `POST /students` returns `201 Created` with a `Location` pointing to the
+  required `GET /students/{studentId}` enrollment ledger.
+- The branch, program, and payment create responses point to
+  `GET /branches/{branchId}`, `GET /programs/{programId}`, and
+  `GET /payments/{paymentId}` respectively. These read-only detail endpoints
+  are additional to the listed routes; they make each `201 Created` response's
+  `Location` header resolve to the resource that was created.
+- `GET /students` accepts `page` and `pageSize` and returns
+  `{ items, page, pageSize, totalCount }` rather than an unbounded array. The
+  default page size is 50 and the maximum is 100 to bound query and response
+  costs while still allowing clients to navigate the complete register.
+- A daily collection response includes gross received amount, reversed amount,
+  net collection, counts, and payment/reversal detail arrays. The totals make
+  the daily calculation explicit, while the details preserve traceability for
+  cashier review; a reversal is listed on its processing date, not silently
+  deducted from an earlier day's report.
+- API date-time fields use `DateTimeOffset` with a UTC offset. This makes the
+  stored UTC instant explicit to clients and avoids interpreting an
+  unspecified local time.
+- `POST /students/{studentId}/payments` returns `201 Created` with a
+  `Location` for the payment lookup route. Reversal returns `200 OK` with the
+  updated payment because it changes an existing payment rather than creating
+  a separate payment resource. `PATCH /courses/{courseId}` returns `200 OK`
+  with the updated course so clients can immediately display its new fee.
 
 ## 4. Trade-offs and production notes
 

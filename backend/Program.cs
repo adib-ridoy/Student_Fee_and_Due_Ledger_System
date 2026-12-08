@@ -13,8 +13,10 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<FeeLedgerDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-builder.Services.AddScoped<StudentEnrollmentService>();
-builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<ICatalogService, CatalogService>();
+builder.Services.AddScoped<IStudentEnrollmentService, StudentEnrollmentService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<IDailyCollectionService, DailyCollectionService>();
 builder.Services.AddExceptionHandler<LedgerExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddControllers();

@@ -1,6 +1,6 @@
 namespace backend.Contracts.Students;
 
-// Returns enrollment snapshots and the student's current payment balance.
+/// <summary>Returns enrollment snapshots and the student's current payment balance.</summary>
 /// <param name="Id">The student's ledger identifier.</param>
 /// <param name="BranchId">The branch that owns this enrollment.</param>
 /// <param name="ProgramId">The program selected at enrollment.</param>
@@ -49,6 +49,6 @@ public sealed record StudentPaymentResponse(
     Guid Id,
     int Amount,
     string ReceiptNumber,
-    DateTime ReceivedAtUtc,
-    DateTime? ReversedAtUtc,
+    DateTimeOffset ReceivedAtUtc,
+    DateTimeOffset? ReversedAtUtc,
     string? ReversalReason);
