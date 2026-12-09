@@ -173,6 +173,32 @@ and lint checks. If a future workflow step needs credentials for an external
 service, store them as GitHub Actions secrets and pass them through environment
 variables; do not put them in the workflow file.
 
+Both CI jobs upload their test reports as workflow artifacts, even when the
+tests fail. The backend report is TRX and the frontend report is JUnit XML;
+artifacts are retained for seven days. Open the completed workflow run and
+download the `backend-test-results` or `frontend-test-results` artifact to
+inspect individual test results. These generated report files are ignored by
+Git and are not committed.
+
+#### Default-branch ruleset
+
+The GitHub repository has an active branch ruleset named
+`Protect default branch - require CI`, targeting the default branch. It requires
+changes to come through a pull request and requires both `Backend tests` and
+`Frontend checks` to pass before merging. It also blocks force pushes and
+deletion of the protected branch. These safeguards keep unverified changes
+from being merged directly into the default branch and preserve its history.
+
+The ruleset also requires an additional approval for unattributed Copilot
+pull requests, adding a human review step when a Copilot-created change is not
+attributed to a human. It does not require general, team, or Code Owner
+approvals, which keeps the assignment's normal solo pull requests unblocked.
+
+This ruleset is configured in GitHub repository settings rather than in the
+workflow file. If the repository is recreated or moved, configure an equivalent
+ruleset under **Settings → Rules → Rulesets** and ensure its required check
+names match the workflow's job names.
+
 ### Optional local API load test
 
 The read-only load-test script exercises `GET /health`, catalog, branch, and

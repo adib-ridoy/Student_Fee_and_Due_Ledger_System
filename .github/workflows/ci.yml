@@ -50,7 +50,22 @@ jobs:
         run: dotnet restore ./backend.tests/backend.tests.csproj
 
       - name: Run backend tests against PostgreSQL
-        run: dotnet test ./backend.tests/backend.tests.csproj --no-restore --configuration Release
+        run: >-
+          dotnet test ./backend.tests/backend.tests.csproj
+          --no-restore
+          --configuration Release
+          --logger "trx;LogFileName=backend-tests.trx"
+          --results-directory "${{ runner.temp }}/backend-test-results"
+
+      # always() keeps the diagnostic report available even when the test command fails.
+      - name: Upload backend test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-results
+          path: ${{ runner.temp }}/backend-test-results/**/*.trx
+          if-no-files-found: warn
+          retention-days: 7
 
   frontend:
     name: Frontend checks
@@ -82,3 +97,13 @@ jobs:
       - name: Lint frontend
         working-directory: frontend
         run: npm run lint
+
+      # The report helps diagnose failures; it does not change the test step's exit status.
+      - name: Upload frontend test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-test-results
+          path: frontend/test-results/frontend-junit.xml
+          if-no-files-found: warn
+          retention-days: 7
