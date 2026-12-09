@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# The jobs only read the repository; no write token is needed to run tests.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: student_fee_ledger_tests
+          POSTGRES_USER: postgres
+          # This disposable database exists only inside the isolated CI job.
+          # Do not use trust authentication for a shared or production database.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username=postgres --dbname=student_fee_ledger_tests"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # The backend integration tests apply migrations to this dedicated CI database.
+      # No password is needed for the isolated, short-lived PostgreSQL service above.
+      FEE_LEDGER_TEST_CONNECTION_STRING: "Host=127.0.0.1;Port=5432;Database=student_fee_ledger_tests;Username=postgres"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore backend test dependencies
+        run: dotnet restore ./backend.tests/backend.tests.csproj
+
+      - name: Run backend tests against PostgreSQL
+        run: dotnet test ./backend.tests/backend.tests.csproj --no-restore --configuration Release
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend workflow tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint

@@ -37,6 +37,12 @@ GitHub Copilot (Copilot SDK in VS Code) was used as an AI coding assistant.
   reversal success/error feedback, and collection date selection/retry. These
   tests run without PostgreSQL or a live backend using
   `npm.cmd --prefix .\frontend test`.
+- Added a GitHub Actions CI workflow for pushes and pull requests. The backend
+  job waits for an isolated PostgreSQL service before running the full test
+  suite against the dedicated test database; the frontend job uses `npm ci`
+  and runs tests, build, and lint. The temporary service uses trust
+  authentication only within the disposable CI job, so the workflow contains
+  no database password or production credential.
 
 ## Review and error checking
 

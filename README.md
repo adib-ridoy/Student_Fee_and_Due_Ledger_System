@@ -136,6 +136,7 @@ From the repository root:
 dotnet build .\backend\backend.csproj
 $env:FEE_LEDGER_TEST_CONNECTION_STRING = "Host=localhost;Port=5432;Database=student_fee_ledger_tests;Username=postgres;Password=YOUR_POSTGRES_PASSWORD"
 dotnet test .\backend.tests\backend.tests.csproj
+npm.cmd --prefix .\frontend test
 npm.cmd --prefix .\frontend run build
 npm.cmd --prefix .\frontend run lint
 ```
@@ -155,6 +156,22 @@ To run only tests that do not require PostgreSQL:
 ```powershell
 dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName!~LedgerWorkflowTests"
 ```
+
+### GitHub Actions CI
+
+The `CI` workflow in `.github/workflows/ci.yml` runs on every push and pull
+request. Its backend job starts a temporary PostgreSQL 16 service, waits for its
+health check, and runs the complete test suite against the dedicated
+`student_fee_ledger_tests` database. The service uses trust authentication only
+inside the isolated, short-lived CI job, so no database password is stored in
+the workflow. Never use this authentication mode for a shared or production
+database.
+
+The frontend job installs exactly the dependencies recorded in
+`frontend/package-lock.json` with `npm ci`, then runs the frontend tests, build,
+and lint checks. If a future workflow step needs credentials for an external
+service, store them as GitHub Actions secrets and pass them through environment
+variables; do not put them in the workflow file.
 
 ### Optional local API load test
 
