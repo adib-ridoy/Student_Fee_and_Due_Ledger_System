@@ -43,6 +43,11 @@ GitHub Copilot (Copilot SDK in VS Code) was used as an AI coding assistant.
   and runs tests, build, and lint. The temporary service uses trust
   authentication only within the disposable CI job, so the workflow contains
   no database password or production credential.
+- Added TRX and JUnit XML test reports to the CI jobs and uploads them as
+  seven-day workflow artifacts. Upload steps run after test failures as well,
+  so reports remain available to diagnose failing runs without masking the
+  test command's failure status. Ignored the generated report directories so
+  local test runs do not add report files to commits.
 
 ## Review and error checking
 

@@ -10,6 +10,8 @@
 **/.env
 **/.env.*
 !**/.env.example
+**/TestResults/
+**/test-results/
 
 # IDE and OS
 .idea/

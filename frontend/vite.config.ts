@@ -18,5 +18,10 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     clearMocks: true,
+    // Keep readable console output while also generating a report for CI artifacts.
+    reporters: ['default', 'junit'],
+    outputFile: {
+      junit: './test-results/frontend-junit.xml',
+    },
   },
 })
