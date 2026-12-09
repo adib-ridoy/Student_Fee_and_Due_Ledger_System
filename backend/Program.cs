@@ -41,3 +41,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Expose the top-level entry point so HTTP tests can boot the real API pipeline in-process.
+public partial class Program { }

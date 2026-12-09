@@ -131,7 +131,10 @@ The backend tests use and clean up records in the dedicated
 automatically; do not point this test connection at a development or production
 database. The PostgreSQL workflow tests cover fee snapshots, payment limits,
 reversals, concurrent ledger updates, receipt allocation, and branch/date-scoped
-collection reports. Unit tests cover discount boundaries and HTTP error mapping.
+collection reports. HTTP integration tests boot the real ASP.NET pipeline in
+process and verify create/read/payment/reversal/report responses, Problem
+Details, and `Location` headers. Unit tests cover discount boundaries and HTTP
+error mapping.
 
 To run only tests that do not require PostgreSQL:
 

@@ -55,8 +55,8 @@ public class LedgerWorkflowTests : IAsyncLifetime
     {
         await using var dbContext = CreateDbContext();
 
-        // Keep the test schema aligned with the application by applying its real migrations.
-        await dbContext.Database.MigrateAsync();
+        // Apply the real migrations once; HTTP and service test classes share this schema.
+        await LedgerTestDatabase.EnsureMigratedAsync(dbContext);
 
         // Use the same branch-table lock as the API while reserving a fixture receipt prefix.
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
