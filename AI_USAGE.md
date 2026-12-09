@@ -23,6 +23,14 @@ GitHub Copilot (Copilot SDK in VS Code) was used as an AI coding assistant.
   and failed because `package.json` is inside `frontend/`. The npm error exposed
   the wrong working directory; installation succeeded when rerun with
   `npm.cmd --prefix .\frontend install`.
+- During the full backend test run, the EF Core log reported
+  `MultipleCollectionIncludeWarning` for the student-ledger query. The warning
+  was traced to loading both course and payment collections in one joined query,
+  which can multiply returned database rows as ledgers grow. Added
+  `AsSplitQuery()` to that specific query so EF Core loads the collections
+  separately; this trades additional database round trips for avoiding the
+  course-by-payment row multiplication. The HTTP response mapping and ledger
+  calculations are unchanged.
 
 ## Review and error checking
 

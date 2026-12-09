@@ -103,6 +103,8 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : ISt
         // Load the historical course and payment records needed to build a complete ledger view.
         var student = await dbContext.Students
             .AsNoTracking()
+            // Joining both collections multiplies course rows by payment rows; split them into separate queries.
+            .AsSplitQuery()
             .Include(value => value.Courses)
                 .ThenInclude(studentCourse => studentCourse.Course)
             .Include(value => value.Payments)
