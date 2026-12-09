@@ -31,6 +31,12 @@ GitHub Copilot (Copilot SDK in VS Code) was used as an AI coding assistant.
   separately; this trades additional database round trips for avoiding the
   course-by-payment row multiplication. The HTTP response mapping and ledger
   calculations are unchanged.
+- Added Vitest with React Testing Library to check cashier workflows through
+  the rendered UI. The test suite mocks only API calls, verifies enrollment
+  validation/fee preview, student search and ledger opening, payment and
+  reversal success/error feedback, and collection date selection/retry. These
+  tests run without PostgreSQL or a live backend using
+  `npm.cmd --prefix .\frontend test`.
 
 ## Review and error checking
 

@@ -106,6 +106,20 @@ npm.cmd run dev
 
 Open the local URL printed by Vite (normally <http://localhost:5173>).
 
+Run the frontend workflow tests, production build, and lint checks from the
+repository root:
+
+```powershell
+npm.cmd --prefix .\frontend test
+npm.cmd --prefix .\frontend run build
+npm.cmd --prefix .\frontend run lint
+```
+
+The Vitest and React Testing Library tests exercise enrollment validation and
+fee preview, branch-scoped student search and ledger opening, payment and
+reversal success/error feedback, and collection date selection and retry. They
+mock the API boundary, so they do not require a running backend or PostgreSQL.
+
 For local development, Vite proxies API requests to `http://localhost:8080`,
 so the backend should be running in another terminal. When hosting the
 frontend separately, copy `frontend/.env.example` to `frontend/.env` and set
