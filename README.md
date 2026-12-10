@@ -124,7 +124,8 @@ For local development, Vite proxies API requests to `http://localhost:8080`,
 so the backend should be running in another terminal. When hosting the
 frontend separately, copy `frontend/.env.example` to `frontend/.env` and set
 `VITE_API_BASE_URL` to the backend origin. The selected cashier branch is
-remembered in the browser; it is workflow context, not authentication.
+remembered in the browser; it is workflow context, not authentication. Night
+mode is enabled by default, and the theme toggle remembers the cashier's choice.
 Student search is performed by the API across the selected branch and all
 pages. Redis is intentionally deferred and is not required.
 
