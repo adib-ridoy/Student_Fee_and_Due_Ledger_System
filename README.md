@@ -148,15 +148,26 @@ The backend tests use and clean up records in the dedicated
 automatically; do not point this test connection at a development or production
 database. The PostgreSQL workflow tests cover fee snapshots, payment limits,
 reversals, concurrent ledger updates, receipt allocation, and branch/date-scoped
-collection reports. HTTP integration tests boot the real ASP.NET pipeline in
-process and verify create/read/payment/reversal/report responses, Problem
-Details, and `Location` headers. Unit tests cover discount boundaries and HTTP
-error mapping.
+collection reports. They also include a service-level throughput check that
+processes 200 payments for distinct students, with at most eight payment
+operations active at once, and requires them to persist with unique receipts
+within 60 seconds. Its measured duration and rate are written to the test
+output; this is a PostgreSQL-backed regression check, not a production-capacity
+guarantee. HTTP integration tests boot the real
+ASP.NET pipeline in process and verify create/read/payment/reversal/report
+responses, Problem Details, and `Location` headers. Unit tests cover discount
+boundaries and HTTP error mapping.
 
 To run only tests that do not require PostgreSQL:
 
 ```powershell
 dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName!~LedgerWorkflowTests"
+```
+
+To run the payment throughput check by itself and display its measured rate:
+
+```powershell
+dotnet test .\backend.tests\backend.tests.csproj --configuration Release --filter "FullyQualifiedName~ProcessesTwoHundredPaymentsWithinOneMinute" --logger "console;verbosity=detailed"
 ```
 
 ### GitHub Actions CI
