@@ -22,10 +22,9 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
                 "AND \"PayableAmount\" = \"TotalFeeAtEnrollment\" - \"DiscountAmount\"");
         });
 
-        // These alternate keys are targets for the student-course and payment composite foreign keys.
+        // This alternate key targets the student-course composite foreign key.
         builder.HasKey(student => student.Id);
         builder.HasAlternateKey(student => new { student.Id, student.ProgramId });
-        builder.HasAlternateKey(student => new { student.BranchId, student.Id });
         builder.Property(student => student.Name).HasMaxLength(160).IsRequired();
         builder.Property(student => student.Mobile).HasMaxLength(32).IsRequired();
         builder.Property(student => student.DiscountPercent).HasPrecision(5, 2);

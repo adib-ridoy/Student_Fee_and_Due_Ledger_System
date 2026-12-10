@@ -35,6 +35,7 @@ public class PaymentsController(IPaymentService paymentService) : ControllerBase
     {
         var payment = await paymentService.ReverseAsync(
             paymentId,
+            request.BranchId,
             request.Reason,
             cancellationToken);
         return Ok(payment);

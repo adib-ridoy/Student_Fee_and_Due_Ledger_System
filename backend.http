@@ -1,6 +1,7 @@
 @baseUrl = http://localhost:8080
 # Replace these IDs with values returned by the corresponding create requests.
 @branchId = 00000000-0000-0000-0000-000000000001
+@cashierBranchId = 00000000-0000-0000-0000-000000000006
 @programId = 00000000-0000-0000-0000-000000000002
 @courseId = 00000000-0000-0000-0000-000000000003
 @studentId = 00000000-0000-0000-0000-000000000004
@@ -74,22 +75,24 @@ GET {{baseUrl}}/students?page=1&pageSize=50
 ### Read a student's complete fee and payment ledger.
 GET {{baseUrl}}/students/{{studentId}}
 
-### Collect a payment that does not exceed the current due.
+### Collect a payment at the cashier branch (which may differ from enrollment).
 POST {{baseUrl}}/students/{{studentId}}/payments
 Content-Type: application/json
 
 {
+  "branchId": "{{cashierBranchId}}",
   "amount": 5000
 }
 
 ### Read the payment receipt and current reversal state.
 GET {{baseUrl}}/payments/{{paymentId}}
 
-### Reverse a payment once and retain the audit reason.
+### Reverse a payment once, attributed to the branch processing it.
 POST {{baseUrl}}/payments/{{paymentId}}/reversal
 Content-Type: application/json
 
 {
+  "branchId": "{{branchId}}",
   "reason": "Payment was entered against the wrong student."
 }
 

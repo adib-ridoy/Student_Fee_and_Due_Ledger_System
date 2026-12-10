@@ -9,8 +9,10 @@ courses. The system records the student's discount, payable amount, payments,
 receipts, payment reversals, and branch collection reports.
 
 The UI has no login. A cashier selects the branch from a page-level dropdown;
-payments are recorded against that branch. The required screens are setup,
-enrollment, student list, student details/payment history, and daily collection.
+that branch is the counter receiving payments and processing reversals. The
+cashier can search students enrolled at any branch. The required screens are
+setup, enrollment, student list, student details/payment history, and daily
+collection.
 
 Authentication, authorization, multiple currencies, refunds that involve an
 external payment provider, and multi-institute tenancy are outside this
@@ -36,7 +38,8 @@ assignment's stated scope.
 - A payment can be reversed at most once. A repeated reversal is rejected with
   HTTP 409. Reversals are retained in the audit history; payments are not
   deleted.
-- Receipt numbers are 10 digits and unique within a branch.
+- Receipt numbers are 10 digits and globally unique, with a branch-specific
+  prefix and sequence.
 - Use `Asia/Dhaka` (UTC+6) for the UI's dates and times. The server stores
   timestamps in UTC; a report date is interpreted as a Bangladesh calendar day.
 - Concurrent payment and reversal work for the same student must not permit
@@ -80,20 +83,32 @@ assignment's stated scope.
 - Process payment creation and reversal in a database transaction that locks
   or otherwise serializes updates for that student. Recalculate due within
   that transaction before accepting a payment.
-- Store the selected branch on each payment and verify it matches the
-  student's branch.
+- Students remain attached to their enrollment branch, but may pay at any
+  branch counter. Store the collecting branch on the payment, use that branch's
+  receipt sequence, and include the receipt in that branch's report.
+- Attribute a reversal to the branch selected by the cashier when processing
+  it. Store that branch independently of both the student's enrollment branch
+  and the original collecting branch; include the reversal in the processing
+  branch's report.
+- Existing reversed payments have no recorded processing branch. The migration
+  assigns their original collecting branch as the best available historical
+  attribution so they remain visible in reports.
 
 ### Daily collection reports
 
-- Assign each receipt to a report day using its `ReceivedAtUtc` instant
-  converted to the `Asia/Dhaka` calendar date. Include it in gross received
-  even if it is reversed later; a reversal must not erase the original receipt.
+- Assign each receipt to the collecting branch and report day using its
+  `ReceivedAtUtc` instant converted to the `Asia/Dhaka` calendar date. Include
+  it in gross received even if it is reversed later; a reversal must not erase
+  the original receipt.
 - Assign each reversal to the report day containing its `ReversedAtUtc` instant.
-  Show reversals separately from receipts and calculate daily net collection as
-  `gross received on that day - reversals processed on that day`.
-- A same-day reversal appears in both that day's receipt and reversal details and
-  nets to zero. A later reversal appears only on its processing date as a
-  negative collection; it does not rewrite the original payment-date report.
+  Attribute it to the branch that processed it, show it separately from
+  receipts, and calculate daily net collection as `gross received at this
+  branch on that day - reversals processed at this branch on that day`.
+- A same-day reversal appears in the receipt branch's report and in the
+  processing branch's reversal details. It nets to zero only when both events
+  belong to the same branch and report day. A reversal processed at a different
+  branch appears there as a negative collection and does not rewrite the
+  original receipt branch's report.
   Reversed payments do not count toward the student's current paid total or
   reduce their current due.
 - Convert each Dhaka calendar day's midnight boundaries to UTC and query using
@@ -132,9 +147,10 @@ assignment's stated scope.
   `{ items, page, pageSize, totalCount }` rather than an unbounded array. The
   default page size is 50 and the maximum is 100 to bound query and response
   costs while still allowing clients to navigate the complete register.
-- Student search accepts an optional branch ID and search text for name or
-  mobile. Filtering happens before paging so results are correct across the
-  whole register, rather than only within the currently displayed page.
+- Student search accepts an optional enrollment branch ID and search text for
+  name or mobile. Without a branch filter it searches the whole register.
+  Filtering happens before paging so results are correct across the complete
+  matching set, rather than only within the currently displayed page.
 - A daily collection response includes gross received amount, reversed amount,
   net collection, counts, and payment/reversal detail arrays. The totals make
   the daily calculation explicit, while the details preserve traceability for

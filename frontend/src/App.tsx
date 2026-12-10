@@ -782,7 +782,7 @@ function EnrollmentScreen({
   )
 }
 
-// Search is sent to the server so matching happens across the whole branch before pagination.
+// Search is sent to the server so matching happens across branches before pagination.
 function StudentsScreen({
   branchId,
   selectedStudentId,
@@ -807,7 +807,7 @@ function StudentsScreen({
     if (!branchId || selectedStudentId) return
     const controller = new AbortController()
     // Aborting on query/page changes prevents an older response replacing the current results.
-    api.getStudents({ page, pageSize, branchId, search }, controller.signal)
+    api.getStudents({ page, pageSize, search }, controller.signal)
       .then(setData)
       .catch((requestError: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(requestError))
@@ -822,7 +822,7 @@ function StudentsScreen({
     return (
       <StudentDetailScreen
         studentId={selectedStudentId}
-        activeBranchId={branchId}
+        cashierBranchId={branchId}
         onBack={() => {
           setLoading(true)
           setError('')
@@ -850,7 +850,7 @@ function StudentsScreen({
           <div>
             <p className="eyebrow">STUDENT REGISTER</p>
             <h2>Students and balances</h2>
-            <p className="section-description">Search by name or mobile number in the selected branch.</p>
+            <p className="section-description">Search all branches by name or mobile number. Payments are recorded at the selected cashier branch.</p>
           </div>
           {data && <span className="count-pill">{data.totalCount} students</span>}
         </div>
@@ -896,6 +896,7 @@ function StudentsScreen({
                     <thead>
                       <tr>
                         <th>Student</th>
+                        <th>Enrollment branch</th>
                         <th>Program</th>
                         <th className="numeric">Payable</th>
                         <th className="numeric">Paid</th>
@@ -910,6 +911,7 @@ function StudentsScreen({
                             <strong>{student.name}</strong>
                             <small className="table-subtext">{student.mobile}</small>
                           </td>
+                          <td>{student.branchName}</td>
                           <td>{student.programName}</td>
                           <td className="numeric">{formatMoney(student.payableAmount)}</td>
                           <td className="numeric">{formatMoney(student.paidAmount)}</td>
@@ -956,11 +958,11 @@ function StudentsScreen({
 // Shows an enrollment snapshot and its full payment audit history, including reversals.
 function StudentDetailScreen({
   studentId,
-  activeBranchId,
+  cashierBranchId,
   onBack,
 }: {
   studentId: string
-  activeBranchId: string
+  cashierBranchId: string
   onBack: () => void
 }) {
   const [student, setStudent] = useState<StudentLedger | null>(null)
@@ -992,9 +994,8 @@ function StudentDetailScreen({
     setPaymentError('')
     setActionMessage('')
     if (!student) return
-    // Branch checks improve cashier feedback; the backend still enforces the financial rules.
-    if (activeBranchId !== student.branchId) {
-      setPaymentError('Select the student’s branch before taking payment.')
+    if (!cashierBranchId) {
+      setPaymentError('Select a cashier branch before taking payment.')
       return
     }
 
@@ -1010,7 +1011,7 @@ function StudentDetailScreen({
 
     setSaving(true)
     try {
-      const payment = await api.createPayment(student.id, amount)
+      const payment = await api.createPayment(student.id, cashierBranchId, amount)
       setPaymentAmount('')
       setActionMessage(`Payment received. Receipt ${payment.receiptNumber}.`)
       setReloadVersion((value) => value + 1)
@@ -1029,14 +1030,14 @@ function StudentDetailScreen({
       setPaymentError('A reason is required to reverse a payment.')
       return
     }
-    if (!student || activeBranchId !== student.branchId) {
-      setPaymentError('Select the student’s branch before reversing a payment.')
+    if (!student || !cashierBranchId) {
+      setPaymentError('Select a cashier branch before reversing a payment.')
       return
     }
 
     setSaving(true)
     try {
-      await api.reversePayment(reversalPaymentId, reversalReason.trim())
+      await api.reversePayment(reversalPaymentId, cashierBranchId, reversalReason.trim())
       setActionMessage('Payment reversed. The student’s due has been recalculated.')
       setReversalPaymentId('')
       setReversalReason('')
@@ -1065,7 +1066,6 @@ function StudentDetailScreen({
   }
   if (!student) return <EmptyState title="Student not found" message="The selected enrollment could not be loaded." />
 
-  const branchMatches = activeBranchId === student.branchId
   return (
     <div className="page-stack">
       <section className="panel">
@@ -1074,19 +1074,12 @@ function StudentDetailScreen({
           <div>
             <p className="eyebrow">STUDENT LEDGER</p>
             <h2>{student.name}</h2>
-            <p className="section-description">{student.mobile} · {student.courses.length} selected courses</p>
+            <p className="section-description">{student.mobile} · Enrolled at {student.branchName} · {student.courses.length} selected courses</p>
           </div>
           <span className={`status-pill ${student.dueAmount === 0 ? 'status-settled' : 'status-due'}`}>
             {student.dueAmount === 0 ? 'Settled' : 'Balance due'}
           </span>
         </div>
-        {!branchMatches && (
-          <StatusMessage
-            kind="error"
-            title="Branch changed"
-            message="This student belongs to a different branch. Switch to that branch before taking or reversing payments."
-          />
-        )}
         {paymentError && <StatusMessage kind="error" title="Payment action not completed" message={paymentError} />}
         {actionMessage && <StatusMessage kind="success" title="Ledger updated" message={actionMessage} />}
 
@@ -1134,11 +1127,11 @@ function StudentDetailScreen({
                 step="1"
                 value={paymentAmount}
                 onChange={(event) => setPaymentAmount(event.target.value)}
-                disabled={!branchMatches || saving}
+                disabled={!cashierBranchId || saving}
               />
             </label>
             <p className="helper-text payment-limit">Maximum: {formatMoney(student.dueAmount)}</p>
-            <button className="button button-primary" type="submit" disabled={!branchMatches || saving}>
+            <button className="button button-primary" type="submit" disabled={!cashierBranchId || saving}>
               {saving ? 'Recording…' : 'Record payment'}
             </button>
           </form>
@@ -1156,7 +1149,7 @@ function StudentDetailScreen({
                 <div className="payment-card-main">
                   <div>
                     <strong>{payment.receiptNumber}</strong>
-                    <small>{formatDateTime(payment.receivedAtUtc)}</small>
+                    <small>{formatDateTime(payment.receivedAtUtc)} · Collected at {payment.branchName}</small>
                   </div>
                   <strong>{formatMoney(payment.amount)}</strong>
                   <span className={`status-pill ${payment.reversedAtUtc ? 'status-reversed' : 'status-active'}`}>
@@ -1166,7 +1159,7 @@ function StudentDetailScreen({
                     <button
                       className="button button-danger button-small"
                       type="button"
-                      disabled={!branchMatches || saving}
+                      disabled={!cashierBranchId || saving}
                       onClick={() => {
                         setReversalPaymentId(payment.id)
                         setReversalReason('')
@@ -1179,7 +1172,7 @@ function StudentDetailScreen({
                 </div>
                 {payment.reversedAtUtc && (
                   <p className="reversal-note">
-                    Reversed {formatDateTime(payment.reversedAtUtc)} · {payment.reversalReason}
+                    Reversed {formatDateTime(payment.reversedAtUtc)} at {payment.reversalBranchName} · {payment.reversalReason}
                   </p>
                 )}
                 {reversalPaymentId === payment.id && (
@@ -1197,7 +1190,7 @@ function StudentDetailScreen({
                     </label>
                     <div className="form-actions">
                       <button className="button button-secondary button-small" type="button" onClick={() => setReversalPaymentId('')}>Cancel</button>
-                      <button className="button button-danger button-small" type="submit" disabled={saving || !branchMatches}>
+                      <button className="button button-danger button-small" type="submit" disabled={saving || !cashierBranchId}>
                         {saving ? 'Reversing…' : 'Confirm reversal'}
                       </button>
                     </div>

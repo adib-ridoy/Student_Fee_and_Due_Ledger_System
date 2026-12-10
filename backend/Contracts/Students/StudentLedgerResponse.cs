@@ -3,6 +3,7 @@ namespace backend.Contracts.Students;
 /// <summary>Returns enrollment snapshots and the student's current payment balance.</summary>
 /// <param name="Id">The student's ledger identifier.</param>
 /// <param name="BranchId">The branch that owns this enrollment.</param>
+/// <param name="BranchName">The name of the enrollment branch.</param>
 /// <param name="ProgramId">The program selected at enrollment.</param>
 /// <param name="Name">The student's name.</param>
 /// <param name="Mobile">The student's contact mobile number.</param>
@@ -17,6 +18,7 @@ namespace backend.Contracts.Students;
 public sealed record StudentLedgerResponse(
     Guid Id,
     Guid BranchId,
+    string BranchName,
     Guid ProgramId,
     string Name,
     string Mobile,
@@ -40,15 +42,23 @@ public sealed record StudentCourseResponse(
 
 /// <summary>Describes a payment record and its optional reversal audit details.</summary>
 /// <param name="Id">The payment identifier.</param>
+/// <param name="BranchId">The branch that received this payment.</param>
+/// <param name="BranchName">The name of the branch that received this payment.</param>
 /// <param name="Amount">The whole-taka amount received.</param>
 /// <param name="ReceiptNumber">The branch-coded, 10-digit receipt number.</param>
 /// <param name="ReceivedAtUtc">The time the payment was received, in UTC.</param>
+/// <param name="ReversalBranchId">The branch that processed the reversal, or null while active.</param>
+/// <param name="ReversalBranchName">The name of the reversal branch, or null while active.</param>
 /// <param name="ReversedAtUtc">The reversal time in UTC, or null when active.</param>
 /// <param name="ReversalReason">The saved reason, or null when active.</param>
 public sealed record StudentPaymentResponse(
     Guid Id,
+    Guid BranchId,
+    string BranchName,
     int Amount,
     string ReceiptNumber,
     DateTimeOffset ReceivedAtUtc,
+    Guid? ReversalBranchId,
+    string? ReversalBranchName,
     DateTimeOffset? ReversedAtUtc,
     string? ReversalReason);

@@ -21,8 +21,8 @@ namespace backend.tests;
 public sealed class LedgerApiTests : IAsyncLifetime
 {
     private readonly LedgerApiWebApplicationFactory _factory = new();
+    private readonly List<Guid> _createdBranchIds = [];
     private HttpClient? _client;
-    private Guid? _createdBranchId;
 
     private HttpClient Client =>
         _client ?? throw new InvalidOperationException("The HTTP test client has not been initialized.");
@@ -42,12 +42,12 @@ public sealed class LedgerApiTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        // Remove only this test's branch graph, preserving all other fixture data in the shared DB.
-        if (_createdBranchId is Guid branchId)
+        // Remove only this test's branch graphs and cross-branch payment records.
+        if (_createdBranchIds.Count > 0)
         {
             await using var scope = _factory.Services.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<FeeLedgerDbContext>();
-            await RemoveBranchGraphAsync(dbContext, branchId);
+            await RemoveBranchGraphsAsync(dbContext, _createdBranchIds);
         }
 
         _client?.Dispose();
@@ -66,7 +66,7 @@ public sealed class LedgerApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Created, branchResponse.StatusCode);
 
         var branch = await ReadJsonAsync<BranchResponse>(branchResponse);
-        _createdBranchId = branch.Id;
+        _createdBranchIds.Add(branch.Id);
         var branchPath = AssertLocation(branchResponse, $"/branches/{branch.Id}");
         Assert.Matches("^[0-9]{2}$", branch.Code);
 
@@ -114,7 +114,7 @@ public sealed class LedgerApiTests : IAsyncLifetime
         {
             BranchId = branch.Id,
             ProgramId = program.Id,
-            Name = "HTTP Test Student",
+            Name = $"HTTP Test Student {uniqueSuffix}",
             Mobile = $"01{Random.Shared.Next(0, 1_000_000_000):D9}",
             DiscountPercent = 25,
             CourseIds = [course.Id]
@@ -140,6 +140,23 @@ public sealed class LedgerApiTests : IAsyncLifetime
         Assert.Equal(150, student.DueAmount);
         Assert.Equal(200, Assert.Single(student.Courses).FeeAtEnrollment);
 
+        // The register can find an enrollment without restricting the selected cashier branch.
+        using (var studentSearchResponse = await Client.GetAsync(
+                   $"/students?page=1&pageSize=50&search={Uri.EscapeDataString(student.Name)}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, studentSearchResponse.StatusCode);
+            var studentPage = await ReadJsonAsync<StudentListPageResponse>(studentSearchResponse);
+            var listedStudent = Assert.Single(studentPage.Items, item => item.Id == student.Id);
+            Assert.Equal(branch.Id, listedStudent.BranchId);
+        }
+
+        using var cashierBranchResponse = await Client.PostAsJsonAsync(
+            "/branches",
+            new CreateBranchRequest { Name = $"HTTP cashier branch {uniqueSuffix}" });
+        Assert.Equal(HttpStatusCode.Created, cashierBranchResponse.StatusCode);
+        var cashierBranch = await ReadJsonAsync<BranchResponse>(cashierBranchResponse);
+        _createdBranchIds.Add(cashierBranch.Id);
+
         using (var getStudentResponse = await Client.GetAsync(studentPath))
         {
             Assert.Equal(HttpStatusCode.OK, getStudentResponse.StatusCode);
@@ -151,15 +168,16 @@ public sealed class LedgerApiTests : IAsyncLifetime
         // The API rejects a correctly formed request that exceeds the due with HTTP 422.
         using var paymentResponse = await Client.PostAsJsonAsync(
             $"/students/{student.Id}/payments",
-            new CreatePaymentRequest { Amount = 80 });
+            new CreatePaymentRequest { BranchId = cashierBranch.Id, Amount = 80 });
         Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
 
         var payment = await ReadJsonAsync<PaymentResponse>(paymentResponse);
         var paymentPath = AssertLocation(paymentResponse, $"/payments/{payment.Id}");
         Assert.Equal(student.Id, payment.StudentId);
-        Assert.Equal(branch.Id, payment.BranchId);
+        Assert.Equal(cashierBranch.Id, payment.BranchId);
+        Assert.Equal(cashierBranch.Name, payment.BranchName);
         Assert.Equal(80, payment.Amount);
-        Assert.Matches($"^{branch.Code}[0-9]{{8}}$", payment.ReceiptNumber);
+        Assert.Matches($"^{cashierBranch.Code}[0-9]{{8}}$", payment.ReceiptNumber);
 
         using (var getPaymentResponse = await Client.GetAsync(paymentPath))
         {
@@ -171,7 +189,7 @@ public sealed class LedgerApiTests : IAsyncLifetime
 
         using (var overpaymentResponse = await Client.PostAsJsonAsync(
                    $"/students/{student.Id}/payments",
-                   new CreatePaymentRequest { Amount = 71 }))
+                   new CreatePaymentRequest { BranchId = cashierBranch.Id, Amount = 71 }))
         {
             await AssertProblemResponseAsync(overpaymentResponse, HttpStatusCode.UnprocessableEntity);
         }
@@ -188,17 +206,19 @@ public sealed class LedgerApiTests : IAsyncLifetime
         const string reversalReason = "HTTP integration test reversal.";
         using var reversalResponse = await Client.PostAsJsonAsync(
             $"{paymentPath}/reversal",
-            new ReversePaymentRequest { Reason = reversalReason });
+            new ReversePaymentRequest { BranchId = branch.Id, Reason = reversalReason });
         Assert.Equal(HttpStatusCode.OK, reversalResponse.StatusCode);
 
         var reversedPayment = await ReadJsonAsync<PaymentResponse>(reversalResponse);
         Assert.NotNull(reversedPayment.ReversedAtUtc);
+        Assert.Equal(branch.Id, reversedPayment.ReversalBranchId);
+        Assert.Equal(branch.Name, reversedPayment.ReversalBranchName);
         Assert.Equal(reversalReason, reversedPayment.ReversalReason);
 
         // The second reversal must surface as a conflict Problem Details response.
         using (var repeatedReversalResponse = await Client.PostAsJsonAsync(
                    $"{paymentPath}/reversal",
-                   new ReversePaymentRequest { Reason = reversalReason }))
+                   new ReversePaymentRequest { BranchId = branch.Id, Reason = reversalReason }))
         {
             await AssertProblemResponseAsync(repeatedReversalResponse, HttpStatusCode.Conflict);
         }
@@ -220,31 +240,21 @@ public sealed class LedgerApiTests : IAsyncLifetime
         var reversalDate = DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(reversedPayment.ReversedAtUtc!.Value, dhakaTimeZone).DateTime);
 
-        var receiptReport = await ReadCollectionReportAsync(branch.Id, receiptDate);
-        Assert.Equal(branch.Id, receiptReport.BranchId);
+        var receiptReport = await ReadCollectionReportAsync(cashierBranch.Id, receiptDate);
+        Assert.Equal(cashierBranch.Id, receiptReport.BranchId);
         Assert.Equal("Asia/Dhaka", receiptReport.TimeZone);
         Assert.Equal(80, receiptReport.GrossReceivedAmount);
+        Assert.Equal(0, receiptReport.ReversedAmount);
+        Assert.Equal(80, receiptReport.NetCollectionAmount);
         Assert.Equal(payment.Id, Assert.Single(receiptReport.Payments).PaymentId);
+        Assert.Empty(receiptReport.ReversalEvents);
 
-        if (receiptDate == reversalDate)
-        {
-            // Same-day reversal is included with its receipt and nets the day to zero.
-            Assert.Equal(80, receiptReport.ReversedAmount);
-            Assert.Equal(0, receiptReport.NetCollectionAmount);
-            Assert.Equal(payment.Id, Assert.Single(receiptReport.ReversalEvents).PaymentId);
-        }
-        else
-        {
-            // A later reversal belongs to its processing date and never rewrites the receipt day.
-            Assert.Equal(0, receiptReport.ReversedAmount);
-            Assert.Equal(80, receiptReport.NetCollectionAmount);
-
-            var reversalReport = await ReadCollectionReportAsync(branch.Id, reversalDate);
-            Assert.Equal(0, reversalReport.GrossReceivedAmount);
-            Assert.Equal(80, reversalReport.ReversedAmount);
-            Assert.Equal(-80, reversalReport.NetCollectionAmount);
-            Assert.Equal(payment.Id, Assert.Single(reversalReport.ReversalEvents).PaymentId);
-        }
+        // Reversal is attributed to the enrollment branch selected to process it.
+        var reversalReport = await ReadCollectionReportAsync(branch.Id, reversalDate);
+        Assert.Equal(0, reversalReport.GrossReceivedAmount);
+        Assert.Equal(80, reversalReport.ReversedAmount);
+        Assert.Equal(-80, reversalReport.NetCollectionAmount);
+        Assert.Equal(payment.Id, Assert.Single(reversalReport.ReversalEvents).PaymentId);
 
         // The report endpoint rejects culture-specific dates instead of guessing their meaning.
         using var invalidDateResponse = await Client.GetAsync(
@@ -301,20 +311,25 @@ public sealed class LedgerApiTests : IAsyncLifetime
         }
     }
 
-    private static async Task RemoveBranchGraphAsync(FeeLedgerDbContext dbContext, Guid branchId)
+    private static async Task RemoveBranchGraphsAsync(
+        FeeLedgerDbContext dbContext,
+        IReadOnlyCollection<Guid> branchIds)
     {
         var students = await dbContext.Students
-            .Where(student => student.BranchId == branchId)
+            .Where(student => branchIds.Contains(student.BranchId))
             .ToListAsync();
         var studentIds = students.Select(student => student.Id).ToArray();
         var programs = await dbContext.Programs
-            .Where(program => program.BranchId == branchId)
+            .Where(program => branchIds.Contains(program.BranchId))
             .ToListAsync();
         var programIds = programs.Select(program => program.Id).ToArray();
 
         // Delete dependents first to respect the restrictive foreign keys used by the ledger schema.
         var payments = await dbContext.Payments
-            .Where(payment => payment.BranchId == branchId)
+            .Where(payment =>
+                branchIds.Contains(payment.BranchId) ||
+                (payment.ReversalBranchId.HasValue && branchIds.Contains(payment.ReversalBranchId.Value)) ||
+                studentIds.Contains(payment.StudentId))
             .ToListAsync();
         var studentCourses = await dbContext.StudentCourses
             .Where(course => studentIds.Contains(course.StudentId))
@@ -322,17 +337,16 @@ public sealed class LedgerApiTests : IAsyncLifetime
         var courses = await dbContext.Courses
             .Where(course => programIds.Contains(course.TrainingProgramId))
             .ToListAsync();
-        var branch = await dbContext.Branches.SingleOrDefaultAsync(value => value.Id == branchId);
+        var branches = await dbContext.Branches
+            .Where(value => branchIds.Contains(value.Id))
+            .ToListAsync();
 
         dbContext.RemoveRange(payments);
         dbContext.RemoveRange(studentCourses);
         dbContext.RemoveRange(students);
         dbContext.RemoveRange(courses);
         dbContext.RemoveRange(programs);
-        if (branch is not null)
-        {
-            dbContext.Branches.Remove(branch);
-        }
+        dbContext.Branches.RemoveRange(branches);
 
         await dbContext.SaveChangesAsync();
     }
