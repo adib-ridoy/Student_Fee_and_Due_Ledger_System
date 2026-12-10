@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using backend.Application.Errors;
 using backend.Application.Services;
 using backend.Contracts.Branches;
@@ -9,6 +10,7 @@ using backend.Data;
 using backend.Models;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Xunit.Abstractions;
 
 namespace backend.tests;
 
@@ -17,6 +19,10 @@ public class LedgerWorkflowTests : IAsyncLifetime
 {
     // Refuse to run destructive test cleanup against the application's development database.
     private const string RequiredTestDatabase = "student_fee_ledger_tests";
+    private const int LoadTestPaymentCount = 200;
+    private const int LoadTestMaximumConcurrency = 8;
+    private static readonly TimeSpan LoadTestMaximumDuration = TimeSpan.FromMinutes(1);
+    private readonly ITestOutputHelper _output;
     private readonly DbContextOptions<FeeLedgerDbContext> _dbOptions;
     private readonly Guid _branchId;
     private readonly Guid _programId;
@@ -28,8 +34,9 @@ public class LedgerWorkflowTests : IAsyncLifetime
     private bool _testDataCreated;
 
     // Require a separately named PostgreSQL database and unique IDs for each test instance.
-    public LedgerWorkflowTests()
+    public LedgerWorkflowTests(ITestOutputHelper output)
     {
+        _output = output;
         var connectionString =
             Environment.GetEnvironmentVariable("FEE_LEDGER_TEST_CONNECTION_STRING")
             ?? throw new InvalidOperationException(
@@ -570,6 +577,80 @@ public class LedgerWorkflowTests : IAsyncLifetime
         Assert.Equal(
             new[] { $"{branchCode}00000001", $"{branchCode}00000002" },
             payments.Select(payment => payment.ReceiptNumber).OrderBy(value => value));
+    }
+
+    // Measures 200 committed payments with bounded concurrency using the disposable PostgreSQL database.
+    [Fact]
+    public async Task ProcessesTwoHundredPaymentsWithinOneMinute()
+    {
+        List<Student> students;
+        await using (var seedContext = CreateDbContext())
+        {
+            students = Enumerable.Range(1, LoadTestPaymentCount)
+                .Select(index => new Student
+                {
+                    BranchId = _branchId,
+                    ProgramId = _programId,
+                    Name = $"Load test student {index:D3}",
+                    Mobile = $"019{index:D8}",
+                    DiscountPercent = 0,
+                    TotalFeeAtEnrollment = 200,
+                    DiscountAmount = 0,
+                    PayableAmount = 200,
+                    Courses =
+                    [
+                        new StudentCourse
+                        {
+                            ProgramId = _programId,
+                            CourseId = _courseId,
+                            FeeAtEnrollment = 200
+                        }
+                    ]
+                })
+                .ToList();
+
+            seedContext.Students.AddRange(students);
+            await seedContext.SaveChangesAsync();
+        }
+
+        var studentIds = students.Select(student => student.Id).ToArray();
+        var stopwatch = Stopwatch.StartNew();
+        using var concurrencyLimiter = new SemaphoreSlim(LoadTestMaximumConcurrency);
+        var payments = await Task.WhenAll(
+            students.Select(async student =>
+            {
+                await concurrencyLimiter.WaitAsync();
+                try
+                {
+                    return await CreatePaymentForAsync(student.Id, 1);
+                }
+                finally
+                {
+                    concurrencyLimiter.Release();
+                }
+            }));
+        stopwatch.Stop();
+
+        _output.WriteLine(
+            $"Processed {payments.Length} payments with concurrency capped at {LoadTestMaximumConcurrency} " +
+            $"in {stopwatch.Elapsed.TotalSeconds:F2} seconds " +
+            $"({payments.Length / stopwatch.Elapsed.TotalMinutes:F0} payments per minute).");
+
+        Assert.True(
+            stopwatch.Elapsed <= LoadTestMaximumDuration,
+            $"Processing {LoadTestPaymentCount} payments took {stopwatch.Elapsed.TotalSeconds:F2} seconds; " +
+            $"the maximum is {LoadTestMaximumDuration.TotalSeconds:F0} seconds.");
+        Assert.Equal(LoadTestPaymentCount, payments.Length);
+        Assert.Equal(LoadTestPaymentCount, payments.Select(payment => payment.Id).Distinct().Count());
+        Assert.Equal(LoadTestPaymentCount, payments.Select(payment => payment.ReceiptNumber).Distinct().Count());
+        Assert.All(payments, payment => Assert.Equal(_branchId, payment.BranchId));
+
+        await using var verifyContext = CreateDbContext();
+        var persistedPayments = verifyContext.Payments
+            .AsNoTracking()
+            .Where(payment => studentIds.Contains(payment.StudentId));
+        Assert.Equal(LoadTestPaymentCount, await persistedPayments.CountAsync());
+        Assert.Equal(LoadTestPaymentCount, await persistedPayments.SumAsync(payment => payment.Amount));
     }
 
     private FeeLedgerDbContext CreateDbContext()

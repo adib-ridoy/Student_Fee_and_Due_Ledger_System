@@ -133,6 +133,11 @@ assignment's stated scope.
   paged with a default page size of 50 and a maximum page size of 100.
 - Expected validation and business failures use RFC 7807 Problem Details so
   clients receive the same structured error shape across endpoints.
+- The PostgreSQL workflow suite checks throughput with 200 one-taka payments
+  for distinct students and a maximum of eight active payment operations,
+  requiring all payments to persist with unique receipts within 60 seconds.
+  This service-level test runs only against the dedicated test database and is
+  a regression check, not a production-capacity guarantee.
 
 ### API contract choices beyond the endpoint list
 
