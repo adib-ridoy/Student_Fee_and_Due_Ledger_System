@@ -12,6 +12,7 @@
 !**/.env.example
 **/TestResults/
 **/test-results/
+/load-test-results/
 
 # IDE and OS
 .idea/

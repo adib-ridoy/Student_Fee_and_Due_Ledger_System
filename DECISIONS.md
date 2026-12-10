@@ -172,20 +172,100 @@ assignment's stated scope.
 
 ## 4. Trade-offs and production notes
 
-- The no-login requirement keeps the assignment flow simple, but it is not
-  appropriate for a real deployment with multiple cashiers or sensitive
-  student data. Add authentication, authorization, and cashier audit identity
-  before production use.
+### Authentication, authorization, and cashier audit
+
+- Authentication, authorization, and cashier identity in the audit trail are
+  explicitly deferred. They are not required for the current assignment scope
+  and will be addressed in later work; do not implement them as part of the
+  current deliverable.
+- This deferral means the current API does not establish who is viewing
+  student
+  data, taking a payment, or reversing one. That is acceptable for the current
+  assignment, but the application must not be presented as ready for real
+  deployment with personal or financial data.
+- Before a production deployment, authenticate staff through a managed
+  identity provider or another established authentication system. Authorize
+  every API operation on the server; hiding controls in the UI is not access
+  control. Define roles such as administrator and cashier, and enforce
+  branch-level permissions for student records, collection reports, payments,
+  and reversals.
+- As part of that future work, record the authenticated staff identifier with
+  each payment, reversal, and sensitive administrative change. Keep the event
+  time, branch, action, affected record, and reversal reason in an audit
+  history that ordinary application users cannot edit or delete. A branch ID
+  supplied by the UI is not proof that the authenticated cashier is permitted
+  to act for that branch.
+- At that time, protect credentials and sessions according to the chosen
+  authentication mechanism, require HTTPS, and review privacy, retention, and
+  access policies for student data.
+
+### Deployment and database operations
+
+- Passing local builds and integration tests does not establish that the
+  application is safely deployable or recoverable in production. Choose and
+  document the hosting topology, supported configuration, and operational
+  owner before deployment.
+- Keep secrets out of source control and logs; inject them through a secrets
+  manager or protected deployment configuration and define a rotation process.
+  Use encrypted connections and least-privilege database credentials. Do not
+  use the test database, development credentials, or trust authentication for
+  production.
+- Establish automated database backups and regularly test restoring them.
+  Plan schema migrations for deployment, including backup and recovery steps
+  for changes to financial data. Define availability and recovery objectives
+  rather than assuming that a successful migration or health check provides
+  disaster recovery.
+- Add operational monitoring for application health, request failures and
+  latency, database availability and connection usage, and payment/reversal
+  errors. Use structured logs and correlation IDs for investigation, but do
+  not log passwords, tokens, or unnecessary student/payment details. Configure
+  alerts and document incident-response steps.
+
+### Capacity and load-test evidence
+
+- The PostgreSQL workflow load test submits 200 one-taka payments for distinct
+  students, with at most eight payment operations active at once. It checks
+  that all payments persist with unique receipts within 60 seconds. It calls
+  the payment service directly, not the HTTP API. The test output labels its
+  short batch's per-minute rate as an extrapolation, not a sustained one-minute
+  measurement.
+- The test is useful as a bounded database-backed regression check, but it does
+  not prove production capacity, HTTP/API throughput, or performance under
+  mixed traffic. In particular, the desired target of 5,000 API requests per
+  minute (about 83 requests per second) remains unverified.
+- Staging-only tooling is provided to seed synthetic payment fixtures, send a
+  k6 constant-arrival-rate workload of 83 payment requests per second through
+  the HTTP API for 60 seconds, and sample read-only PostgreSQL statistics. No
+  result is claimed: the project does not currently have a deployed staging
+  environment, and these tools must only be run against an isolated disposable
+  database.
+- Before making a capacity claim, load-test the deployed API in a production-
+  like, isolated environment. Define the request mix and branch distribution,
+  ramp up to the target, and sustain it long enough to observe latency,
+  failures, database connection usage, CPU, and lock waits. Check percentile
+  latency and error rates as well as requests completed; do not run high-load
+  tests against production or a shared database.
+- Payment creation locks the student's ledger and the collecting branch's
+  receipt counter inside a transaction. The branch counter is a serialization
+  point for payments at that branch. Measure this contention under the target
+  workload before optimizing it, and preserve atomic due checks, receipt
+  uniqueness, and non-reuse when changing the allocation strategy.
+
+### Financial and scaling trade-offs
+
 - Branch-coded sequential receipt numbers are easy to identify and audit.
-  Their allocation must be transactional so simultaneous cashiers cannot receive duplicate numbers. The two-digit code imposes a 99-branch limit, as required.
+  Their allocation must remain transactional so simultaneous cashiers cannot
+  receive duplicate or reused numbers. The two-digit code imposes a 99-branch
+  limit, as required.
 - Keeping enrollment-time fee snapshots preserves historical charges while
   allowing administrators to update current course fees for future students.
 - Counting reversals on the reversal date preserves the history of what was
   collected and later corrected on each day, rather than silently changing an
   earlier report.
-- Redis is optional. Do not add it unless the implementation has a concrete
-  cache or coordination need; PostgreSQL transactions remain the source of
-  truth for money and receipt allocation.
+- Redis is optional. Do not add it unless measurements identify a concrete
+  cache or coordination need. PostgreSQL transactions remain the source of
+  truth for money, receipt allocation, and ledger consistency; a cache must
+  never become authoritative for those values.
 
 ## 5. Code quality conventions
 

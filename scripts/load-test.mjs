@@ -1,3 +1,4 @@
+// Bounded, read-only local API smoke test; payment writes use the separate k6 runner.
 import { performance } from 'node:perf_hooks'
 
 // Hard caps intentionally constrain the workload; the smaller defaults make a first run gentle.
