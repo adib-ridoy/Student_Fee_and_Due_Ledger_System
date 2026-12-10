@@ -42,6 +42,10 @@ function App() {
   const [selectedBranchId, setSelectedBranchId] = useState(
     () => localStorage.getItem('selectedBranchId') ?? '',
   )
+  // Start in night mode unless the cashier has already chosen a theme.
+  const [nightMode, setNightMode] = useState(
+    () => localStorage.getItem('themeMode') !== 'light',
+  )
   const [branchRevision, setBranchRevision] = useState(0)
   const [programs, setPrograms] = useState<Program[]>([])
   const [programLoading, setProgramLoading] = useState(true)
@@ -78,6 +82,11 @@ function App() {
     if (selectedBranchId) localStorage.setItem('selectedBranchId', selectedBranchId)
     else localStorage.removeItem('selectedBranchId')
   }, [selectedBranchId])
+
+  // Persist the theme choice so the interface keeps the same appearance after reload.
+  useEffect(() => {
+    localStorage.setItem('themeMode', nightMode ? 'dark' : 'light')
+  }, [nightMode])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -122,7 +131,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={nightMode ? 'dark' : 'light'}>
       <header className="topbar">
         <a className="brand" href="#" onClick={(event) => {
           event.preventDefault()
@@ -135,27 +144,39 @@ function App() {
           </span>
         </a>
 
-        <div className="branch-context">
-          <label htmlFor="active-branch">Cashier branch</label>
-          <select
-            id="active-branch"
-            value={selectedBranchId}
-            onChange={(event) => {
-              setSelectedBranchId(event.target.value)
-              setSelectedStudentId('')
-              setNotice(null)
-            }}
-            disabled={branchLoading || branches.length === 0}
-          >
-            <option value="">
-              {branchLoading ? 'Loading branches...' : 'Create a branch to get started'}
-            </option>
-            {branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.code} · {branch.name}
+        <div className="header-controls">
+          <div className="branch-context">
+            <label htmlFor="active-branch">Cashier branch</label>
+            <select
+              id="active-branch"
+              value={selectedBranchId}
+              onChange={(event) => {
+                setSelectedBranchId(event.target.value)
+                setSelectedStudentId('')
+                setNotice(null)
+              }}
+              disabled={branchLoading || branches.length === 0}
+            >
+              <option value="">
+                {branchLoading ? 'Loading branches...' : 'Create a branch to get started'}
               </option>
-            ))}
-          </select>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.code} · {branch.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            className="night-mode-toggle"
+            type="button"
+            aria-label="Night mode"
+            aria-pressed={nightMode}
+            onClick={() => setNightMode((enabled) => !enabled)}
+          >
+            <span aria-hidden="true">{nightMode ? '☾' : '☼'}</span>
+            Night mode
+          </button>
         </div>
       </header>
 

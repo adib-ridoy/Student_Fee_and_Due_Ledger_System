@@ -65,6 +65,12 @@
   gap: 0.25rem;
 }
 
+.header-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.65rem;
+}
+
 .branch-context label,
 .field > span {
   color: #586679;
@@ -81,6 +87,33 @@
   color: #233149;
   font-size: 0.84rem;
   font-weight: 600;
+}
+
+.night-mode-toggle {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid #dce3eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #42526a;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.night-mode-toggle:hover {
+  border-color: #a9c5c3;
+  background: #f6faf9;
+}
+
+.night-mode-toggle span {
+  font-size: 1rem;
+  line-height: 1;
 }
 
 .workspace {
@@ -1162,8 +1195,13 @@ tfoot th:last-child {
     gap: 0.8rem;
   }
 
-  .branch-context {
+  .header-controls {
     width: 100%;
+  }
+
+  .branch-context {
+    min-width: 0;
+    flex: 1;
   }
 
   .workspace {
@@ -1337,5 +1375,243 @@ tfoot th:last-child {
 
   .pagination .button {
     flex: 1;
+  }
+}
+
+/* Dark palette overrides keep all cashier screens readable without duplicating their layouts. */
+.app-shell[data-theme='dark'] {
+  color-scheme: dark;
+  background: #101820;
+  color: #dce5ef;
+}
+
+.app-shell[data-theme='dark'] .topbar,
+.app-shell[data-theme='dark'] .panel,
+.app-shell[data-theme='dark'] .summary-card,
+.app-shell[data-theme='dark'] .quick-action,
+.app-shell[data-theme='dark'] .program-card,
+.app-shell[data-theme='dark'] .payment-card,
+.app-shell[data-theme='dark'] .branch-chip {
+  border-color: #334253;
+  background: #1b2734;
+  color: #dce5ef;
+}
+
+.app-shell[data-theme='dark'] .sidebar {
+  border-color: #2c3948;
+  background: #151f2a;
+}
+
+.app-shell[data-theme='dark'] .brand,
+.app-shell[data-theme='dark'] .page-heading h1,
+.app-shell[data-theme='dark'] .section-heading h2,
+.app-shell[data-theme='dark'] .student-heading h2,
+.app-shell[data-theme='dark'] .summary-card > strong,
+.app-shell[data-theme='dark'] .quick-action,
+.app-shell[data-theme='dark'] .program-card-heading h3,
+.app-shell[data-theme='dark'] .course-price-name,
+.app-shell[data-theme='dark'] .course-choice-row,
+.app-shell[data-theme='dark'] .fee-preview h3,
+.app-shell[data-theme='dark'] .preview-row strong,
+.app-shell[data-theme='dark'] .payment-card-main > strong,
+.app-shell[data-theme='dark'] .empty-state strong,
+.app-shell[data-theme='dark'] td strong {
+  color: #e4ebf3;
+}
+
+.app-shell[data-theme='dark'] .brand small,
+.app-shell[data-theme='dark'] .branch-context label,
+.app-shell[data-theme='dark'] .field > span,
+.app-shell[data-theme='dark'] .page-subtitle,
+.app-shell[data-theme='dark'] .section-description,
+.app-shell[data-theme='dark'] .summary-card > p,
+.app-shell[data-theme='dark'] .quick-action > span:not(.quick-action-arrow),
+.app-shell[data-theme='dark'] .muted-value,
+.app-shell[data-theme='dark'] .course-choice legend,
+.app-shell[data-theme='dark'] .course-choice-row strong,
+.app-shell[data-theme='dark'] .preview-row,
+.app-shell[data-theme='dark'] .helper-text,
+.app-shell[data-theme='dark'] .pagination,
+.app-shell[data-theme='dark'] .payment-card-main > div small,
+.app-shell[data-theme='dark'] .reversal-note,
+.app-shell[data-theme='dark'] .loading-state,
+.app-shell[data-theme='dark'] .empty-state p,
+.app-shell[data-theme='dark'] .table-subtext {
+  color: #a6b4c3;
+}
+
+.app-shell[data-theme='dark'] .branch-context select,
+.app-shell[data-theme='dark'] .night-mode-toggle,
+.app-shell[data-theme='dark'] .field input,
+.app-shell[data-theme='dark'] .field select,
+.app-shell[data-theme='dark'] .search-box input,
+.app-shell[data-theme='dark'] .compact-number {
+  border-color: #405164;
+  background: #111b26;
+  color: #e4ebf3;
+}
+
+.app-shell[data-theme='dark'] .night-mode-toggle[aria-pressed='true'] {
+  border-color: #4a8f89;
+  background: #173c3d;
+  color: #c5eeea;
+}
+
+.app-shell[data-theme='dark'] .field input::placeholder,
+.app-shell[data-theme='dark'] .search-box input::placeholder {
+  color: #8797a8;
+}
+
+.app-shell[data-theme='dark'] .nav-item {
+  color: #a6b4c3;
+}
+
+.app-shell[data-theme='dark'] .nav-item:hover,
+.app-shell[data-theme='dark'] .course-draft,
+.app-shell[data-theme='dark'] .count-pill,
+.app-shell[data-theme='dark'] .empty-state-mark {
+  background: #243241;
+}
+
+.app-shell[data-theme='dark'] .nav-item:hover,
+.app-shell[data-theme='dark'] .nav-item.is-active {
+  color: #bce7e1;
+}
+
+.app-shell[data-theme='dark'] .nav-item.is-active {
+  background: #1a3b3d;
+}
+
+.app-shell[data-theme='dark'] .nav-indicator {
+  background: #58697a;
+}
+
+.app-shell[data-theme='dark'] .sidebar-note,
+.app-shell[data-theme='dark'] .course-draft,
+.app-shell[data-theme='dark'] .course-price-row,
+.app-shell[data-theme='dark'] .course-choice,
+.app-shell[data-theme='dark'] .course-choice-row,
+.app-shell[data-theme='dark'] .table-scroll,
+.app-shell[data-theme='dark'] th,
+.app-shell[data-theme='dark'] td,
+.app-shell[data-theme='dark'] .reversal-note {
+  border-color: #334253;
+}
+
+.app-shell[data-theme='dark'] .count-pill,
+.app-shell[data-theme='dark'] .empty-state-mark,
+.app-shell[data-theme='dark'] .nav-item:hover {
+  color: #b5c2d0;
+}
+
+.app-shell[data-theme='dark'] .summary-card-emphasis,
+.app-shell[data-theme='dark'] .fee-preview {
+  border-color: #315b59;
+  background: #1b3437;
+}
+
+.app-shell[data-theme='dark'] .summary-card-emphasis > strong,
+.app-shell[data-theme='dark'] .preview-total strong,
+.app-shell[data-theme='dark'] .tfoot th:last-child {
+  color: #82d6c9;
+}
+
+.app-shell[data-theme='dark'] .preview-total {
+  color: #b7d9d5;
+}
+
+.app-shell[data-theme='dark'] .preview-row,
+.app-shell[data-theme='dark'] .preview-total {
+  border-color: #345051;
+}
+
+.app-shell[data-theme='dark'] .button-secondary {
+  border-color: #405164;
+  background: #202c39;
+  color: #dce5ef;
+}
+
+.app-shell[data-theme='dark'] .button-secondary:not(:disabled):hover,
+.app-shell[data-theme='dark'] .button-text:hover,
+.app-shell[data-theme='dark'] .icon-button:hover {
+  border-color: #55706f;
+  background: #2b3a47;
+  color: #e4ebf3;
+}
+
+.app-shell[data-theme='dark'] .button-text,
+.app-shell[data-theme='dark'] .icon-button {
+  color: #a6b4c3;
+}
+
+.app-shell[data-theme='dark'] .button-danger,
+.app-shell[data-theme='dark'] .reversal-form,
+.app-shell[data-theme='dark'] .status-message-error {
+  border-color: #754744;
+  background: #382727;
+  color: #f0aaa3;
+}
+
+.app-shell[data-theme='dark'] .button-danger:not(:disabled):hover {
+  border-color: #9b6059;
+  background: #49302e;
+}
+
+.app-shell[data-theme='dark'] .reversal-form > p {
+  color: #e0aaa4;
+}
+
+.app-shell[data-theme='dark'] .status-message-success {
+  border-color: #376352;
+  background: #1e352d;
+  color: #9cdbb8;
+}
+
+.app-shell[data-theme='dark'] .status-pill.status-due {
+  background: #49342a;
+  color: #f0b281;
+}
+
+.app-shell[data-theme='dark'] .status-pill.status-settled,
+.app-shell[data-theme='dark'] .status-pill.status-active {
+  background: #203d34;
+  color: #91d6b3;
+}
+
+.app-shell[data-theme='dark'] .status-pill.status-reversed {
+  background: #303945;
+  color: #b8c2ce;
+}
+
+.app-shell[data-theme='dark'] .amount-due {
+  color: #f0a19a;
+}
+
+.app-shell[data-theme='dark'] .amount-settled {
+  color: #89d3b1;
+}
+
+.app-shell[data-theme='dark'] th {
+  background: #243241;
+  color: #aab8c7;
+}
+
+.app-shell[data-theme='dark'] th,
+.app-shell[data-theme='dark'] td {
+  color: #c2ceda;
+}
+
+.app-shell[data-theme='dark'] tbody tr:hover {
+  background: #202d3a;
+}
+
+.app-shell[data-theme='dark'] .loading-indicator {
+  border-color: #3a5557;
+  border-top-color: #53b8aa;
+}
+
+@media (max-width: 760px) {
+  .header-controls {
+    align-items: flex-end;
   }
 }

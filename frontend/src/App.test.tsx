@@ -127,6 +127,24 @@ beforeEach(() => {
 })
 
 describe('cashier workflows', () => {
+  it('starts in night mode and remembers the cashier’s theme choice', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+    const themeToggle = screen.getByRole('button', { name: 'Night mode' })
+
+    expect(themeToggle).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('.app-shell')).toHaveAttribute('data-theme', 'dark')
+
+    await user.click(themeToggle)
+    expect(screen.getByRole('button', { name: 'Night mode' })).toHaveAttribute('aria-pressed', 'false')
+    expect(localStorage.getItem('themeMode')).toBe('light')
+
+    firstRender.unmount()
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Night mode' })).toHaveAttribute('aria-pressed', 'false')
+    expect(document.querySelector('.app-shell')).toHaveAttribute('data-theme', 'light')
+  })
+
   it('validates enrollment selections, previews the discounted fee, and submits the expected enrollment', async () => {
     const user = userEvent.setup()
     render(<App />)
