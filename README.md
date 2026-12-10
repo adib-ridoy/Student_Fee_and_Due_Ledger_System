@@ -21,6 +21,7 @@ and integrates with those APIs.
 - .NET 10 SDK
 - Node.js 20.19+ or 22.12+, with npm
 - PostgreSQL
+- k6 (only needed for the staging payment API load test)
 
 ## Run locally (Windows PowerShell)
 
@@ -151,12 +152,13 @@ reversals, concurrent ledger updates, receipt allocation, and branch/date-scoped
 collection reports. They also include a service-level throughput check that
 processes 200 payments for distinct students, with at most eight payment
 operations active at once, and requires them to persist with unique receipts
-within 60 seconds. Its measured duration and rate are written to the test
-output; this is a PostgreSQL-backed regression check, not a production-capacity
-guarantee. HTTP integration tests boot the real
-ASP.NET pipeline in process and verify create/read/payment/reversal/report
-responses, Problem Details, and `Location` headers. Unit tests cover discount
-boundaries and HTTP error mapping.
+within 60 seconds. The output labels the per-minute figure as an extrapolation
+from this short batch, not as sustained throughput. The test calls the payment
+service directly, not the HTTP API, so it is a PostgreSQL-backed regression
+check rather than a production-capacity guarantee. HTTP integration tests boot
+the real ASP.NET pipeline in process and verify
+create/read/payment/reversal/report responses, Problem Details, and `Location`
+headers. Unit tests cover discount boundaries and HTTP error mapping.
 
 To run only tests that do not require PostgreSQL:
 
@@ -164,7 +166,7 @@ To run only tests that do not require PostgreSQL:
 dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName!~LedgerWorkflowTests"
 ```
 
-To run the payment throughput check by itself and display its measured rate:
+To run the payment throughput check by itself and display its short-batch result:
 
 ```powershell
 dotnet test .\backend.tests\backend.tests.csproj --configuration Release --filter "FullyQualifiedName~ProcessesTwoHundredPaymentsWithinOneMinute" --logger "console;verbosity=detailed"
@@ -243,12 +245,96 @@ latency. A non-2xx response or network/timeout failure makes the command exit
 with a nonzero status; use the results as a local comparison, not as a
 production capacity guarantee.
 
+### Staging payment API load test
+
+The staging-only write test sends 83 `POST /students/{studentId}/payments`
+requests per second for 60 seconds (4,980 requests total), using a distinct
+synthetic student per request and one branch. It preallocates 32 virtual users
+and can scale to 64; it reports started requests, achieved rate, dropped
+iterations, HTTP failure and payment-response success rates, status counts, and
+average/p50/p90/p95/p99/max latency. It writes a JSON report under the ignored
+`load-test-results/` directory. This is a payment-write scenario, not a mixed
+read/write workload.
+
+These scripts create and modify data. Run them only against an isolated,
+disposable staging database with synthetic records; never use production, a
+shared database, or real student data. The API currently has no authentication,
+so keep staging private and restrict network access. The scripts require an
+explicit staging confirmation and a host allowlist value matching the API URL.
+They do not clean up records; reset the disposable database before repeating
+the test.
+
+First set the staging API origin, approved host (including a non-default port if
+used), and the branch/program/course IDs. The selected course must have a fee
+of at least one taka. The seeder creates 4,980 synthetic students through the
+API with no more than four requests active at once; this setup work is outside
+the measured 60-second payment window:
+
+```powershell
+$env:FEE_LEDGER_LOAD_TEST_ENVIRONMENT = "isolated-staging"
+$env:FEE_LEDGER_LOAD_TEST_CONFIRMATION = "I_CONFIRM_ISOLATED_STAGING_ONLY"
+$env:FEE_LEDGER_STAGING_API_URL = "https://fee-ledger-staging.example.invalid"
+$env:FEE_LEDGER_STAGING_API_APPROVED_HOST = "fee-ledger-staging.example.invalid"
+$env:FEE_LEDGER_STAGING_BRANCH_ID = "00000000-0000-0000-0000-000000000001"
+$env:FEE_LEDGER_STAGING_PROGRAM_ID = "00000000-0000-0000-0000-000000000002"
+$env:FEE_LEDGER_STAGING_COURSE_ID = "00000000-0000-0000-0000-000000000003"
+$env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE = ".\load-test-results\payment-fixtures.json"
+node .\scripts\seed-payment-load-fixtures.mjs
+```
+
+In a second PowerShell terminal, configure a read-only PostgreSQL monitoring
+role and start the 75-second sampler. It records backend counts, active and
+lock-waiting sessions, commits, rollbacks, deadlocks, inserted tuples, and
+database block reads/hits every five seconds. It does not collect query text;
+use the database provider's monitoring dashboard for CPU, memory, and I/O.
+`psql` must be installed, and the monitoring role needs visibility into
+`pg_stat_activity` and `pg_stat_database`.
+
+```powershell
+$env:FEE_LEDGER_LOAD_TEST_ENVIRONMENT = "isolated-staging"
+$env:FEE_LEDGER_LOAD_TEST_CONFIRMATION = "I_CONFIRM_ISOLATED_STAGING_ONLY"
+$env:FEE_LEDGER_STAGING_METRICS_HOST = "staging-postgres.example.invalid"
+$env:FEE_LEDGER_STAGING_METRICS_PORT = "5432"
+$env:FEE_LEDGER_STAGING_METRICS_DATABASE = "student_fee_ledger_staging"
+$env:FEE_LEDGER_STAGING_METRICS_USER = "ledger_metrics_readonly"
+$env:FEE_LEDGER_STAGING_METRICS_PASSWORD = "SET_THIS_IN_YOUR_LOCAL_SESSION"
+$env:FEE_LEDGER_STAGING_METRICS_SSLMODE = "require"
+.\scripts\sample-payment-load-db.ps1 -DurationSeconds 75 -SampleIntervalSeconds 5
+```
+
+While the sampler is running, run the payment workload from the first terminal:
+
+```powershell
+$env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE = (Resolve-Path $env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE).Path
+$k6Env = @(
+  "FEE_LEDGER_LOAD_TEST_ENVIRONMENT=$env:FEE_LEDGER_LOAD_TEST_ENVIRONMENT",
+  "FEE_LEDGER_LOAD_TEST_CONFIRMATION=$env:FEE_LEDGER_LOAD_TEST_CONFIRMATION",
+  "FEE_LEDGER_STAGING_API_URL=$env:FEE_LEDGER_STAGING_API_URL",
+  "FEE_LEDGER_STAGING_API_APPROVED_HOST=$env:FEE_LEDGER_STAGING_API_APPROVED_HOST",
+  "FEE_LEDGER_STAGING_BRANCH_ID=$env:FEE_LEDGER_STAGING_BRANCH_ID",
+  "FEE_LEDGER_LOAD_TEST_FIXTURES_FILE=$env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE"
+)
+$k6Args = @('run')
+foreach ($entry in $k6Env) { $k6Args += @('--env', $entry) }
+$k6Args += '.\scripts\payment-api-load-test.js'
+k6 @k6Args
+```
+
+The k6 runner uses a constant-arrival-rate executor. It exits nonzero if any
+scheduled iteration is dropped, an HTTP request fails, or a payment response
+does not match its student, branch, amount, and receipt fields. The JSON report
+contains request/error counts and latency percentiles. The database CSV contains
+cumulative PostgreSQL counters; compare successive samples for deltas. The
+repository currently has no deployed staging environment, so no sustained
+API-load result is claimed until this procedure is run there.
+
 ## Project structure
 
 ```text
 backend/       ASP.NET Core API
 backend.tests/ Backend unit and PostgreSQL workflow tests
 frontend/      React + TypeScript web app
+scripts/       Local and staging load-test tools
 DECISIONS.md   Scope, assumptions, and trade-offs
 AI_USAGE.md    AI tools used and review notes
 README.md      Setup and validation instructions

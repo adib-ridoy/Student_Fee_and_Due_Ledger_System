@@ -632,9 +632,11 @@ public class LedgerWorkflowTests : IAsyncLifetime
         stopwatch.Stop();
 
         _output.WriteLine(
-            $"Processed {payments.Length} payments with concurrency capped at {LoadTestMaximumConcurrency} " +
-            $"in {stopwatch.Elapsed.TotalSeconds:F2} seconds " +
-            $"({payments.Length / stopwatch.Elapsed.TotalMinutes:F0} payments per minute).");
+            $"PostgreSQL-backed service test: {payments.Length} payments with concurrency capped at " +
+            $"{LoadTestMaximumConcurrency} completed in {stopwatch.Elapsed.TotalSeconds:F2} seconds. " +
+            $"Extrapolated short-batch rate: " +
+            $"{payments.Length / stopwatch.Elapsed.TotalMinutes:F0} payments/minute " +
+            "(not sustained HTTP/API throughput).");
 
         Assert.True(
             stopwatch.Elapsed <= LoadTestMaximumDuration,
