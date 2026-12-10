@@ -118,6 +118,16 @@ assignment's stated scope.
 - The collection endpoint accepts only the exact `YYYY-MM-DD` date format and
   returns the time zone used to interpret the requested calendar day.
 
+### Branch due reports
+
+- Group students by their enrollment branch and program; the branch that
+  collected a payment does not change which branch's due report includes it.
+- Calculate each student's due from the enrollment-time payable amount minus
+  payments that have not been reversed. Reversed payments do not reduce due.
+- Include programs with enrolled students even when their current total due is
+  zero. An existing branch with no students returns zero due and an empty
+  program list.
+
 ### Validation and API behavior
 
 - Validate required names, valid branch/program/course relationships,

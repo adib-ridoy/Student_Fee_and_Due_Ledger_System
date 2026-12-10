@@ -99,5 +99,11 @@ Content-Type: application/json
 ### Report gross receipts, reversals, and net collection for a Dhaka calendar day.
 GET {{baseUrl}}/branches/{{branchId}}/collections?date=2026-12-08
 
+### Report current outstanding balances for enrollments at a branch, grouped by program.
+GET {{baseUrl}}/branches/{{branchId}}/due-report
+
+### Unknown branch due-report example; expects a Problem Details 404 response.
+GET {{baseUrl}}/branches/00000000-0000-0000-0000-000000000000/due-report
+
 ### Invalid report-date example; expects a Problem Details 400 response.
 GET {{baseUrl}}/branches/{{branchId}}/collections?date=08-12-2026

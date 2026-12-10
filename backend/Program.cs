@@ -17,6 +17,7 @@ builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<IStudentEnrollmentService, StudentEnrollmentService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IDailyCollectionService, DailyCollectionService>();
+builder.Services.AddScoped<IBranchDueReportService, BranchDueReportService>();
 builder.Services.AddExceptionHandler<LedgerExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddControllers();

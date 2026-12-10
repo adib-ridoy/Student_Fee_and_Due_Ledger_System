@@ -12,7 +12,8 @@ namespace backend.Controllers;
 [Route("branches")]
 public sealed class BranchesController(
     ICatalogService catalogService,
-    IDailyCollectionService dailyCollectionService) : ControllerBase
+    IDailyCollectionService dailyCollectionService,
+    IBranchDueReportService branchDueReportService) : ControllerBase
 {
     /// <summary>Creates a branch and assigns its next unused two-digit receipt code.</summary>
     [HttpPost]
@@ -75,6 +76,18 @@ public sealed class BranchesController(
             branchId,
             reportDate,
             cancellationToken);
+        return Ok(report);
+    }
+
+    /// <summary>Reports current outstanding student balances grouped by enrollment program.</summary>
+    [HttpGet("{branchId:guid}/due-report")]
+    [ProducesResponseType<BranchDueReportResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<BranchDueReportResponse>> GetDueReport(
+        Guid branchId,
+        CancellationToken cancellationToken)
+    {
+        var report = await branchDueReportService.GetAsync(branchId, cancellationToken);
         return Ok(report);
     }
 }
