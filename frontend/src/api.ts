@@ -124,6 +124,21 @@ export interface DailyCollection {
   reversalEvents: CollectionReversal[]
 }
 
+export interface ProgramDueSummary {
+  programId: string
+  programName: string
+  studentCount: number
+  totalDue: number
+}
+
+export interface BranchDueReport {
+  branchId: string
+  branchName: string
+  studentCount: number
+  totalDue: number
+  programs: ProgramDueSummary[]
+}
+
 export interface CreateStudentPayload {
   branchId: string
   programId: string
@@ -306,4 +321,10 @@ export const api = {
       { signal },
     )
   },
+
+  getBranchDueReport: (branchId: string, signal?: AbortSignal) =>
+    request<BranchDueReport>(
+      `/branches/${encodeURIComponent(branchId)}/due-report`,
+      { signal },
+    ),
 }

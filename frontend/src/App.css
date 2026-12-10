@@ -362,6 +362,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.due-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .summary-card {
   display: flex;
   min-width: 0;
@@ -1262,6 +1266,7 @@ tfoot th:last-child {
 
   .summary-grid,
   .collection-summary,
+  .due-summary,
   .quick-actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1279,6 +1284,7 @@ tfoot th:last-child {
   .summary-grid,
   .ledger-summary,
   .collection-summary,
+  .due-summary,
   .quick-actions {
     grid-template-columns: 1fr;
   }

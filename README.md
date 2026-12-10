@@ -71,12 +71,28 @@ available in Development at <http://localhost:8080/openapi/v1.json>.
 | `GET /payments/{paymentId}` | Read a payment receipt and reversal state. |
 | `POST /payments/{paymentId}/reversal` | Reverse a payment with an audit reason and the processing `branchId`. |
 | `GET /branches/{branchId}/collections?date=YYYY-MM-DD` | Report receipts collected at the branch and reversals processed there by event date in `Asia/Dhaka`, with gross, reversed, and net totals. |
+| `GET /branches/{branchId}/due-report` | Report current enrollment balances at a branch, grouped by program; reversed payments do not reduce due. |
 
 Create operations return `201 Created` with a `Location` header. Validation and
 business errors use Problem Details; expected status codes include `400`,
 `404`, `409`, and `422` as documented in [DECISIONS.md](DECISIONS.md). Sample
 requests for every endpoint are in [backend.http](backend.http). In Development,
 the OpenAPI document is available at <http://localhost:8080/openapi/v1.json>.
+
+### Bonus feature 1: Branch due report (completed)
+
+Use `GET /branches/{branchId}/due-report` to view outstanding balances for
+students enrolled at a branch, grouped by program. The response includes the
+branch total, enrolled-student count, and each program's student count and due.
+Balances use the payable amount saved at enrollment minus active payments;
+reversed payments do not reduce due. Payments collected at another cashier
+branch still reduce the due of the student's enrollment branch.
+
+The report includes programs with enrolled students even when their due is zero.
+An existing branch with no enrollments returns zero due and an empty program
+list; an unknown branch returns `404 Not Found`. In the frontend, open **Branch
+dues** from the navigation or Overview quick action to see the selected branch's
+summary and program breakdown.
 
 ### Database migrations
 
@@ -118,8 +134,9 @@ npm.cmd --prefix .\frontend run lint
 
 The Vitest and React Testing Library tests exercise enrollment validation and
 fee preview, cross-branch student search and ledger opening, payment and
-reversal success/error feedback, and collection date selection and retry. They
-mock the API boundary, so they do not require a running backend or PostgreSQL.
+reversal success/error feedback, collection date selection and retry, and the
+branch due summary with error/retry behavior. They mock the API boundary, so
+they do not require a running backend or PostgreSQL.
 
 For local development, Vite proxies API requests to `http://localhost:8080`,
 so the backend should be running in another terminal. When hosting the

@@ -1,7 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, type Branch, type DailyCollection, type Program, type StudentLedger, type StudentPage } from './api'
+import {
+  api,
+  type Branch,
+  type BranchDueReport,
+  type DailyCollection,
+  type Program,
+  type StudentLedger,
+  type StudentPage,
+} from './api'
 import App from './App'
 
 // Replace only the HTTP boundary; tests still render and operate the real cashier screens.
@@ -18,6 +26,7 @@ vi.mock('./api', () => ({
     createPayment: vi.fn(),
     reversePayment: vi.fn(),
     getDailyCollection: vi.fn(),
+    getBranchDueReport: vi.fn(),
   },
 }))
 
@@ -103,6 +112,16 @@ const collection: DailyCollection = {
     reason: 'Duplicate entry',
   }],
 }
+const branchDueReport: BranchDueReport = {
+  branchId: branch.id,
+  branchName: branch.name,
+  studentCount: 3,
+  totalDue: 165,
+  programs: [
+    { programId: 'program-alpha', programName: 'Alpha Program', studentCount: 2, totalDue: 125 },
+    { programId: 'program-beta', programName: 'Beta Program', studentCount: 1, totalDue: 40 },
+  ],
+}
 
 function mockResolvedApiDefaults() {
   vi.mocked(api.getBranches).mockResolvedValue([branch])
@@ -113,6 +132,7 @@ function mockResolvedApiDefaults() {
   vi.mocked(api.createPayment).mockResolvedValue(payment)
   vi.mocked(api.reversePayment).mockResolvedValue(payment)
   vi.mocked(api.getDailyCollection).mockResolvedValue(collection)
+  vi.mocked(api.getBranchDueReport).mockResolvedValue(branchDueReport)
 }
 
 async function openStudentLedger() {
@@ -327,5 +347,32 @@ describe('cashier workflows', () => {
     )
     expect(screen.getByText('Payments received')).toBeInTheDocument()
     expect(screen.getByText('Payments reversed')).toBeInTheDocument()
+  })
+
+  it('shows current branch dues grouped by program', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Branch dues/ }))
+
+    expect(await screen.findByRole('heading', { name: 'Outstanding dues by program' })).toBeInTheDocument()
+    expect(await screen.findAllByText('BDT 165')).toHaveLength(2)
+    expect(screen.getByText('Alpha Program')).toBeInTheDocument()
+    expect(screen.getByText('Beta Program')).toBeInTheDocument()
+    expect(api.getBranchDueReport).toHaveBeenLastCalledWith(
+      branch.id,
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('shows a branch due report error and retries the request', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getBranchDueReport).mockRejectedValueOnce(new Error('Due report unavailable.'))
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Branch dues/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Due report unavailable.')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findAllByText('BDT 165')).toHaveLength(2)
+    expect(api.getBranchDueReport).toHaveBeenCalledTimes(2)
   })
 })

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import {
   api,
   type Branch,
+  type BranchDueReport,
   type Course,
   type DailyCollection,
   type Program,
@@ -11,13 +12,14 @@ import {
 import { currentDhakaDate, formatDateTime, formatMoney } from './format'
 import './App.css'
 
-type Screen = 'overview' | 'setup' | 'enrollment' | 'students' | 'collections'
+type Screen = 'overview' | 'setup' | 'enrollment' | 'students' | 'branch-dues' | 'collections'
 
 const navigation: { id: Screen; label: string; caption: string }[] = [
   { id: 'overview', label: 'Overview', caption: 'Workspace' },
   { id: 'setup', label: 'Setup', caption: 'Branches and courses' },
   { id: 'enrollment', label: 'Enrollment', caption: 'Register a student' },
   { id: 'students', label: 'Students', caption: 'Balances and payments' },
+  { id: 'branch-dues', label: 'Branch dues', caption: 'Due by program' },
   { id: 'collections', label: 'Collections', caption: 'Daily report' },
 ]
 
@@ -292,6 +294,9 @@ function App() {
               onBack={() => setSelectedStudentId('')}
             />
           )}
+          {screen === 'branch-dues' && (
+            <BranchDueReportScreen key={selectedBranchId} branchId={selectedBranchId} />
+          )}
           {screen === 'collections' && (
             <CollectionsScreen key={selectedBranchId} branchId={selectedBranchId} />
           )}
@@ -346,6 +351,7 @@ function OverviewScreen({
         <div className="quick-actions">
           <QuickAction title="Set up course fees" description="Create a program or update a course price." onClick={() => onNavigate('setup')} />
           <QuickAction title="Register a student" description="Enroll against this branch's active catalog." onClick={() => onNavigate('enrollment')} />
+          <QuickAction title="Review branch dues" description="See outstanding balances grouped by program." onClick={() => onNavigate('branch-dues')} />
           <QuickAction title="Review collection" description="View receipts and reversals by day." onClick={() => onNavigate('collections')} />
         </div>
       </section>
@@ -1312,6 +1318,131 @@ function CollectionsScreen({ branchId }: { branchId: string }) {
                       </tr>
                     ))}
                   </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      ) : branchId && !error ? (
+        <LoadingState label="Preparing report…" />
+      ) : null}
+    </div>
+  )
+}
+
+// Show current balances for students enrolled in the selected branch, grouped by program.
+function BranchDueReportScreen({ branchId }: { branchId: string }) {
+  const [report, setReport] = useState<BranchDueReport | null>(null)
+  const [loading, setLoading] = useState(Boolean(branchId))
+  const [error, setError] = useState('')
+  const [reloadVersion, setReloadVersion] = useState(0)
+
+  useEffect(() => {
+    if (!branchId) return
+    const controller = new AbortController()
+
+    api.getBranchDueReport(branchId, controller.signal)
+      .then(setReport)
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) setError(errorMessage(requestError))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [branchId, reloadVersion])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setReport(null)
+    setReloadVersion((value) => value + 1)
+  }
+
+  return (
+    <div className="page-stack">
+      <section className="panel">
+        <SectionHeading
+          eyebrow="BRANCH REPORT"
+          title="Outstanding dues by program"
+          description="Current student balances are grouped by their enrollment program."
+        />
+        {!branchId && (
+          <EmptyState
+            title="Select a branch first"
+            message="Choose a branch to view its enrolled students' outstanding balances."
+          />
+        )}
+        {error && (
+          <StatusMessage kind="error" title="Could not load branch due report" message={error}>
+            <button className="button button-secondary button-small" type="button" onClick={retry}>
+              Retry
+            </button>
+          </StatusMessage>
+        )}
+      </section>
+
+      {loading ? (
+        <LoadingState label="Loading branch due report…" />
+      ) : report ? (
+        <>
+          <div className="summary-grid due-summary">
+            <SummaryCard
+              label="Total outstanding"
+              value={formatMoney(report.totalDue)}
+              detail={report.branchName}
+              emphasis
+            />
+            <SummaryCard
+              label="Enrolled students"
+              value={String(report.studentCount)}
+              detail="Includes fully paid students"
+            />
+            <SummaryCard
+              label="Programs"
+              value={String(report.programs.length)}
+              detail="With enrolled students"
+            />
+          </div>
+          <section className="panel">
+            <SectionHeading
+              eyebrow="PROGRAM BREAKDOWN"
+              title="Outstanding balance"
+              description="Reversed payments do not reduce a student's due."
+            />
+            {report.programs.length === 0 ? (
+              <EmptyState
+                title="No enrolled students"
+                message="There are no program balances to report for this branch."
+              />
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Program</th>
+                      <th className="numeric">Students</th>
+                      <th className="numeric">Total due</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.programs.map((program) => (
+                      <tr key={program.programId}>
+                        <td><strong>{program.programName}</strong></td>
+                        <td className="numeric">{program.studentCount}</td>
+                        <td className={`numeric ${program.totalDue === 0 ? 'amount-settled' : 'amount-due'}`}>
+                          {formatMoney(program.totalDue)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th colSpan={2} scope="row">Branch total</th>
+                      <th className="numeric">{formatMoney(report.totalDue)}</th>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}

@@ -262,6 +262,137 @@ public sealed class LedgerApiTests : IAsyncLifetime
         await AssertProblemResponseAsync(invalidDateResponse, HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task BranchDueReportGroupsActiveOutstandingBalancesByEnrollmentProgram()
+    {
+        var uniqueSuffix = Guid.NewGuid().ToString("N");
+        var enrollmentBranch = await CreateBranchAsync($"Enrollment report branch {uniqueSuffix}");
+        var cashierBranch = await CreateBranchAsync($"Cashier report branch {uniqueSuffix}");
+        var alphaProgram = await CreateProgramAsync("Alpha", 200);
+        var betaProgram = await CreateProgramAsync("Beta", 100);
+        var alphaStudentWithBalance = await EnrollStudentAsync(alphaProgram, "Alpha balance");
+        var fullyPaidAlphaStudent = await EnrollStudentAsync(alphaProgram, "Alpha paid");
+        var betaStudent = await EnrollStudentAsync(betaProgram, "Beta balance");
+
+        // Payments collected elsewhere still reduce due at the student's enrollment branch.
+        await CreatePaymentAsync(alphaStudentWithBalance.Id, cashierBranch.Id, 75);
+        await CreatePaymentAsync(fullyPaidAlphaStudent.Id, cashierBranch.Id, 200);
+        var reversedPayment = await CreatePaymentAsync(betaStudent.Id, cashierBranch.Id, 40);
+        await ReversePaymentAsync(reversedPayment.Id, enrollmentBranch.Id);
+        await CreatePaymentAsync(betaStudent.Id, cashierBranch.Id, 60);
+
+        using var reportResponse = await Client.GetAsync(
+            $"/branches/{enrollmentBranch.Id}/due-report");
+        Assert.Equal(HttpStatusCode.OK, reportResponse.StatusCode);
+
+        var report = await ReadJsonAsync<BranchDueReportResponse>(reportResponse);
+        Assert.Equal(enrollmentBranch.Id, report.BranchId);
+        Assert.Equal(enrollmentBranch.Name, report.BranchName);
+        Assert.Equal(3, report.StudentCount);
+        Assert.Equal(165, report.TotalDue);
+
+        var alphaSummary = Assert.Single(
+            report.Programs,
+            program => program.ProgramId == alphaProgram.Id);
+        Assert.Equal(2, alphaSummary.StudentCount);
+        Assert.Equal(125, alphaSummary.TotalDue);
+
+        var betaSummary = Assert.Single(
+            report.Programs,
+            program => program.ProgramId == betaProgram.Id);
+        Assert.Equal(1, betaSummary.StudentCount);
+        Assert.Equal(40, betaSummary.TotalDue);
+        Assert.Equal(
+            new[] { $"Alpha {uniqueSuffix}", $"Beta {uniqueSuffix}" },
+            report.Programs.Select(program => program.ProgramName));
+
+        // Collection activity at a branch with no enrollments does not create branch due.
+        using var cashierReportResponse = await Client.GetAsync(
+            $"/branches/{cashierBranch.Id}/due-report");
+        Assert.Equal(HttpStatusCode.OK, cashierReportResponse.StatusCode);
+        var cashierReport = await ReadJsonAsync<BranchDueReportResponse>(cashierReportResponse);
+        Assert.Equal(0, cashierReport.StudentCount);
+        Assert.Equal(0, cashierReport.TotalDue);
+        Assert.Empty(cashierReport.Programs);
+
+        using var missingBranchResponse = await Client.GetAsync(
+            $"/branches/{Guid.NewGuid()}/due-report");
+        await AssertProblemResponseAsync(missingBranchResponse, HttpStatusCode.NotFound);
+
+        async Task<BranchResponse> CreateBranchAsync(string name)
+        {
+            using var response = await Client.PostAsJsonAsync(
+                "/branches",
+                new CreateBranchRequest { Name = name });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var branch = await ReadJsonAsync<BranchResponse>(response);
+            _createdBranchIds.Add(branch.Id);
+            return branch;
+        }
+
+        async Task<ProgramResponse> CreateProgramAsync(string name, int fee)
+        {
+            using var response = await Client.PostAsJsonAsync(
+                "/programs",
+                new CreateProgramRequest
+                {
+                    BranchId = enrollmentBranch.Id,
+                    Name = $"{name} {uniqueSuffix}",
+                    Courses =
+                    [
+                        new CreateProgramCourseRequest
+                        {
+                            Name = $"{name} course {uniqueSuffix}",
+                            CurrentFee = fee
+                        }
+                    ]
+                });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return await ReadJsonAsync<ProgramResponse>(response);
+        }
+
+        async Task<StudentLedgerResponse> EnrollStudentAsync(
+            ProgramResponse program,
+            string name)
+        {
+            var course = Assert.Single(program.Courses);
+            using var response = await Client.PostAsJsonAsync(
+                "/students",
+                new CreateStudentRequest
+                {
+                    BranchId = enrollmentBranch.Id,
+                    ProgramId = program.Id,
+                    Name = $"{name} {uniqueSuffix}",
+                    Mobile = $"01{Random.Shared.Next(0, 1_000_000_000):D9}",
+                    DiscountPercent = 0,
+                    CourseIds = [course.Id]
+                });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return await ReadJsonAsync<StudentLedgerResponse>(response);
+        }
+
+        async Task<PaymentResponse> CreatePaymentAsync(Guid studentId, Guid branchId, int amount)
+        {
+            using var response = await Client.PostAsJsonAsync(
+                $"/students/{studentId}/payments",
+                new CreatePaymentRequest { BranchId = branchId, Amount = amount });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return await ReadJsonAsync<PaymentResponse>(response);
+        }
+
+        async Task ReversePaymentAsync(Guid paymentId, Guid branchId)
+        {
+            using var response = await Client.PostAsJsonAsync(
+                $"/payments/{paymentId}/reversal",
+                new ReversePaymentRequest
+                {
+                    BranchId = branchId,
+                    Reason = "Testing current due after reversal."
+                });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
+
     private async Task<DailyCollectionResponse> ReadCollectionReportAsync(Guid branchId, DateOnly date)
     {
         var dateText = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
