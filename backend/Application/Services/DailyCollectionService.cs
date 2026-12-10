@@ -40,7 +40,7 @@ public sealed class DailyCollectionService(FeeLedgerDbContext dbContext) : IDail
         var startUtc = TimeZoneInfo.ConvertTimeToUtc(localStart, timeZone);
         var endUtc = TimeZoneInfo.ConvertTimeToUtc(localEnd, timeZone);
 
-        // Report received payments on their receipt date, even if a later reversal follows.
+        // Report receipts under the branch that collected them, even if reversed later.
         var paymentRows = await dbContext.Payments
             .AsNoTracking()
             .Where(payment =>
@@ -64,11 +64,11 @@ public sealed class DailyCollectionService(FeeLedgerDbContext dbContext) : IDail
                 AsUtcOffset(payment.ReceivedAtUtc)))
             .ToList();
 
-        // Reversals appear on the date processed and remain a separate negative component.
+        // Reversals belong to the branch that processed them and remain a separate negative component.
         var reversalRows = await dbContext.Payments
             .AsNoTracking()
             .Where(payment =>
-                payment.BranchId == branchId &&
+                payment.ReversalBranchId == branchId &&
                 payment.ReversedAtUtc.HasValue &&
                 payment.ReversedAtUtc.Value >= startUtc &&
                 payment.ReversedAtUtc.Value < endUtc)

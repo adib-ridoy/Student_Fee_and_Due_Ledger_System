@@ -53,9 +53,13 @@ export interface StudentCourse {
 
 export interface StudentPayment {
   id: string
+  branchId: string
+  branchName: string
   amount: number
   receiptNumber: string
   receivedAtUtc: string
+  reversalBranchId: string | null
+  reversalBranchName: string | null
   reversedAtUtc: string | null
   reversalReason: string | null
 }
@@ -63,6 +67,7 @@ export interface StudentPayment {
 export interface StudentLedger {
   id: string
   branchId: string
+  branchName: string
   programId: string
   name: string
   mobile: string
@@ -80,9 +85,12 @@ export interface Payment {
   id: string
   studentId: string
   branchId: string
+  branchName: string
   amount: number
   receiptNumber: string
   receivedAtUtc: string
+  reversalBranchId: string | null
+  reversalBranchName: string | null
   reversedAtUtc: string | null
   reversalReason: string | null
 }
@@ -250,17 +258,17 @@ export const api = {
     query: {
       page: number
       pageSize: number
-      branchId: string
+      branchId?: string
       search: string
     },
     signal?: AbortSignal,
   ) => {
-    // Branch and search filters reach the server, which applies them before paginating.
+    // The cashier register searches all enrollment branches unless a branch filter is requested.
     const parameters = new URLSearchParams({
       page: String(query.page),
       pageSize: String(query.pageSize),
-      branchId: query.branchId,
     })
+    if (query.branchId) parameters.set('branchId', query.branchId)
     if (query.search) parameters.set('search', query.search)
     return request<StudentPage>(`/students?${parameters.toString()}`, { signal })
   },
@@ -274,16 +282,16 @@ export const api = {
   getStudent: (studentId: string, signal?: AbortSignal) =>
     request<StudentLedger>(`/students/${encodeURIComponent(studentId)}`, { signal }),
 
-  createPayment: (studentId: string, amount: number) =>
+  createPayment: (studentId: string, branchId: string, amount: number) =>
     request<Payment>(`/students/${encodeURIComponent(studentId)}/payments`, {
       method: 'POST',
-      body: jsonBody({ amount }),
+      body: jsonBody({ branchId, amount }),
     }),
 
-  reversePayment: (paymentId: string, reason: string) =>
+  reversePayment: (paymentId: string, branchId: string, reason: string) =>
     request<Payment>(`/payments/${encodeURIComponent(paymentId)}/reversal`, {
       method: 'POST',
-      body: jsonBody({ reason }),
+      body: jsonBody({ branchId, reason }),
     }),
 
   getDailyCollection: (

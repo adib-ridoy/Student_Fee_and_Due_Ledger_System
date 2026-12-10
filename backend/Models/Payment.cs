@@ -5,7 +5,7 @@ public class Payment
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    // The student and branch receiving this payment; their branch relationship is validated in the database.
+    // The student who owes the fee and the branch counter that received this installment.
     public Guid StudentId { get; set; }
 
     public Guid BranchId { get; set; }
@@ -22,10 +22,14 @@ public class Payment
     // Null while active; set with the reason when the payment is reversed.
     public DateTime? ReversedAtUtc { get; set; }
 
+    public Guid? ReversalBranchId { get; set; }
+
     public string? ReversalReason { get; set; }
 
-    // EF Core navigations to the student and branch associated with this payment.
+    // EF Core navigations distinguish the enrollment owner from both cash-handling branches.
     public Student Student { get; set; } = null!;
 
     public Branch Branch { get; set; } = null!;
+
+    public Branch? ReversalBranch { get; set; }
 }

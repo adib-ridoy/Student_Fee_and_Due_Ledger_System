@@ -58,7 +58,7 @@ public class StudentsController(
         return Ok(students);
     }
 
-    /// <summary>Records a payment only after rechecking due inside a serialized transaction.</summary>
+    /// <summary>Records a payment at the cashier's branch after rechecking the student's due.</summary>
     [HttpPost("{studentId:guid}/payments")]
     [ProducesResponseType<PaymentResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -71,6 +71,7 @@ public class StudentsController(
     {
         var payment = await paymentService.CreateAsync(
             studentId,
+            request.BranchId,
             request.Amount,
             cancellationToken);
         return CreatedAtAction(

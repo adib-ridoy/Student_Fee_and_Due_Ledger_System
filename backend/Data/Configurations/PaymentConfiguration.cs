@@ -19,9 +19,9 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
                 "\"ReceiptNumber\" ~ '^[0-9]{10}$'");
             table.HasCheckConstraint(
                 "CK_Payments_Reversal_Reason",
-                "(\"ReversedAtUtc\" IS NULL AND \"ReversalReason\" IS NULL) OR " +
+                "(\"ReversedAtUtc\" IS NULL AND \"ReversalReason\" IS NULL AND \"ReversalBranchId\" IS NULL) OR " +
                 "(\"ReversedAtUtc\" IS NOT NULL AND \"ReversalReason\" IS NOT NULL AND " +
-                "length(trim(\"ReversalReason\")) > 0)");
+                "length(trim(\"ReversalReason\")) > 0 AND \"ReversalBranchId\" IS NOT NULL)");
             table.HasCheckConstraint(
                 "CK_Payments_Reversal_After_Receipt",
                 "\"ReversedAtUtc\" IS NULL OR \"ReversedAtUtc\" >= \"ReceivedAtUtc\"");
@@ -39,19 +39,25 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.HasIndex(payment => payment.ReceiptNumber).IsUnique();
 
         builder.HasIndex(payment => new { payment.BranchId, payment.ReceivedAtUtc });
+        builder.HasIndex(payment => new { payment.ReversalBranchId, payment.ReversedAtUtc });
 
-        // This composite FK guarantees the payment branch matches the student's branch.
+        // A student can pay at a different branch from the one where they enrolled.
         builder
             .HasOne(payment => payment.Student)
             .WithMany(student => student.Payments)
-            .HasForeignKey(payment => new { payment.BranchId, payment.StudentId })
-            .HasPrincipalKey(student => new { student.BranchId, student.Id })
+            .HasForeignKey(payment => payment.StudentId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder
             .HasOne(payment => payment.Branch)
             .WithMany(branch => branch.Payments)
             .HasForeignKey(payment => payment.BranchId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder
+            .HasOne(payment => payment.ReversalBranch)
+            .WithMany()
+            .HasForeignKey(payment => payment.ReversalBranchId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

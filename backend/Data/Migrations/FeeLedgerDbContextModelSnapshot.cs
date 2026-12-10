@@ -102,6 +102,9 @@ namespace backend.Data.Migrations
                     b.Property<DateTime>("ReceivedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ReversalBranchId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ReversalReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -117,9 +120,11 @@ namespace backend.Data.Migrations
                     b.HasIndex("ReceiptNumber")
                         .IsUnique();
 
+                    b.HasIndex("StudentId");
+
                     b.HasIndex("BranchId", "ReceivedAtUtc");
 
-                    b.HasIndex("BranchId", "StudentId");
+                    b.HasIndex("ReversalBranchId", "ReversedAtUtc");
 
                     b.ToTable("Payments", null, t =>
                         {
@@ -129,7 +134,7 @@ namespace backend.Data.Migrations
 
                             t.HasCheckConstraint("CK_Payments_Reversal_After_Receipt", "\"ReversedAtUtc\" IS NULL OR \"ReversedAtUtc\" >= \"ReceivedAtUtc\"");
 
-                            t.HasCheckConstraint("CK_Payments_Reversal_Reason", "(\"ReversedAtUtc\" IS NULL AND \"ReversalReason\" IS NULL) OR (\"ReversedAtUtc\" IS NOT NULL AND \"ReversalReason\" IS NOT NULL AND length(trim(\"ReversalReason\")) > 0)");
+                            t.HasCheckConstraint("CK_Payments_Reversal_Reason", "(\"ReversedAtUtc\" IS NULL AND \"ReversalReason\" IS NULL AND \"ReversalBranchId\" IS NULL) OR (\"ReversedAtUtc\" IS NOT NULL AND \"ReversalReason\" IS NOT NULL AND length(trim(\"ReversalReason\")) > 0 AND \"ReversalBranchId\" IS NOT NULL)");
                         });
                 });
 
@@ -249,14 +254,20 @@ namespace backend.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("backend.Models.Branch", "ReversalBranch")
+                        .WithMany()
+                        .HasForeignKey("ReversalBranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("backend.Models.Student", "Student")
                         .WithMany("Payments")
-                        .HasForeignKey("BranchId", "StudentId")
-                        .HasPrincipalKey("BranchId", "Id")
+                        .HasForeignKey("StudentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Branch");
+
+                    b.Navigation("ReversalBranch");
 
                     b.Navigation("Student");
                 });

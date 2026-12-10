@@ -36,15 +36,19 @@ const payment = {
   id: 'payment-1',
   studentId: 'student-1',
   branchId: branch.id,
+  branchName: branch.name,
   amount: 2_500,
   receiptNumber: '0100000001',
   receivedAtUtc: '2026-03-14T06:00:00Z',
+  reversalBranchId: null,
+  reversalBranchName: null,
   reversedAtUtc: null,
   reversalReason: null,
 }
 const ledger: StudentLedger = {
   id: 'student-1',
   branchId: branch.id,
+  branchName: branch.name,
   programId: program.id,
   name: 'Amina Rahman',
   mobile: '01700000000',
@@ -177,7 +181,7 @@ describe('cashier workflows', () => {
     })
   })
 
-  it('searches students within the selected branch and opens the chosen ledger', async () => {
+  it('searches students across branches and opens the chosen ledger', async () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(screen.getByRole('button', { name: /Students/ }))
@@ -188,7 +192,7 @@ describe('cashier workflows', () => {
     expect(await screen.findByText(ledger.name)).toBeInTheDocument()
     await waitFor(() => {
       expect(api.getStudents).toHaveBeenLastCalledWith(
-        { page: 1, pageSize: 20, branchId: branch.id, search: 'Amina' },
+        { page: 1, pageSize: 20, search: 'Amina' },
         expect.any(AbortSignal),
       )
     })
@@ -198,6 +202,64 @@ describe('cashier workflows', () => {
     expect(api.getStudent).toHaveBeenCalledWith(ledger.id, expect.any(AbortSignal))
   })
 
+  it('records and reverses payments for another branch student at the selected cashier branch', async () => {
+    const user = userEvent.setup()
+    const enrollmentBranch: Branch = {
+      id: 'branch-2',
+      name: 'Chittagong Branch',
+      code: '02',
+    }
+    const collectedPayment = {
+      ...payment,
+      branchId: branch.id,
+      branchName: branch.name,
+    }
+    const otherBranchLedger: StudentLedger = {
+      ...ledger,
+      branchId: enrollmentBranch.id,
+      branchName: enrollmentBranch.name,
+      payments: [collectedPayment],
+    }
+    const otherBranchPage: StudentPage = {
+      ...studentPage,
+      items: [{
+        ...studentPage.items[0],
+        branchId: enrollmentBranch.id,
+        branchName: enrollmentBranch.name,
+        paidAmount: ledger.paidAmount,
+        dueAmount: ledger.dueAmount,
+      }],
+    }
+    vi.mocked(api.getBranches).mockResolvedValue([branch, enrollmentBranch])
+    vi.mocked(api.getStudents).mockResolvedValue(otherBranchPage)
+    vi.mocked(api.getStudent).mockResolvedValue(otherBranchLedger)
+
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Students/ }))
+    expect(await screen.findByText(enrollmentBranch.name)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'View ledger' }))
+    expect(await screen.findByText(new RegExp(`Enrolled at ${enrollmentBranch.name}`))).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Amount (BDT)'), '1000')
+    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await waitFor(() => {
+      expect(api.createPayment).toHaveBeenCalledWith(ledger.id, branch.id, 1_000)
+    })
+
+    const paymentCard = screen.getByText(payment.receiptNumber).closest<HTMLElement>('article')
+    if (!paymentCard) throw new Error('Expected the receipt to be inside a payment card.')
+    await user.click(within(paymentCard).getByRole('button', { name: 'Reverse' }))
+    await user.type(screen.getByLabelText('Reason for reversal'), 'Processed at cashier branch')
+    await user.click(screen.getByRole('button', { name: 'Confirm reversal' }))
+    await waitFor(() => {
+      expect(api.reversePayment).toHaveBeenCalledWith(
+        payment.id,
+        branch.id,
+        'Processed at cashier branch',
+      )
+    })
+  })
+
   it('records a payment and completes a reversal with user-visible confirmations', async () => {
     const user = await openStudentLedger()
 
@@ -205,7 +267,7 @@ describe('cashier workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Record payment' }))
     expect(await screen.findByText(`Payment received. Receipt ${payment.receiptNumber}.`))
       .toBeInTheDocument()
-    expect(api.createPayment).toHaveBeenCalledWith(ledger.id, 1_000)
+    expect(api.createPayment).toHaveBeenCalledWith(ledger.id, branch.id, 1_000)
 
     const paymentCard = screen.getByText(payment.receiptNumber).closest<HTMLElement>('article')
     if (!paymentCard) throw new Error('Expected the receipt to be inside a payment card.')
@@ -215,7 +277,7 @@ describe('cashier workflows', () => {
 
     expect(await screen.findByText('Payment reversed. The student’s due has been recalculated.'))
       .toBeInTheDocument()
-    expect(api.reversePayment).toHaveBeenCalledWith(payment.id, 'Entered in error')
+    expect(api.reversePayment).toHaveBeenCalledWith(payment.id, branch.id, 'Entered in error')
   })
 
   it('shows server errors when payment and reversal requests fail', async () => {

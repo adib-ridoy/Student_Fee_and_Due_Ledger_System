@@ -16,6 +16,7 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
 
     public async Task<PaymentResponse> CreateAsync(
         Guid studentId,
+        Guid collectionBranchId,
         int amount,
         CancellationToken cancellationToken)
     {
@@ -25,6 +26,11 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
             throw new LedgerException(
                 LedgerErrorCode.InvalidRequest,
                 "Payment amount must be a positive whole-taka amount.");
+        }
+
+        if (collectionBranchId == Guid.Empty)
+        {
+            throw new LedgerException(LedgerErrorCode.InvalidRequest, "A collection branch must be selected.");
         }
 
         // Lock the student before calculating due so concurrent requests serialize on this ledger.
@@ -50,10 +56,10 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
         }
 
         // Lock the branch counter separately because different students may pay at once.
-        var branch = await LockBranchAsync(student.BranchId, cancellationToken);
+        var branch = await LockBranchAsync(collectionBranchId, cancellationToken);
         if (branch is null)
         {
-            throw new LedgerException(LedgerErrorCode.NotFound, "Student branch was not found.");
+            throw new LedgerException(LedgerErrorCode.NotFound, "Collection branch was not found.");
         }
 
         if (branch.NextReceiptSequence > MaximumReceiptSequence)
@@ -72,7 +78,8 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
         var payment = new Payment
         {
             StudentId = student.Id,
-            BranchId = student.BranchId,
+            BranchId = branch.Id,
+            Branch = branch,
             Amount = amount,
             ReceiptNumber = receiptNumber,
             ReceivedAtUtc = DateTime.UtcNow
@@ -87,6 +94,7 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
 
     public async Task<PaymentResponse> ReverseAsync(
         Guid paymentId,
+        Guid reversalBranchId,
         string reason,
         CancellationToken cancellationToken)
     {
@@ -96,6 +104,11 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
             throw new LedgerException(
                 LedgerErrorCode.InvalidRequest,
                 "A non-blank reversal reason is required.");
+        }
+
+        if (reversalBranchId == Guid.Empty)
+        {
+            throw new LedgerException(LedgerErrorCode.InvalidRequest, "A reversal branch must be selected.");
         }
 
         // Resolve the owning student first; the payment is reloaded after that student's row is locked.
@@ -123,6 +136,7 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
 
         // Reload inside the transaction so a concurrent reversal cannot be accepted twice.
         var payment = await dbContext.Payments
+            .Include(value => value.Branch)
             .SingleOrDefaultAsync(value => value.Id == paymentId, cancellationToken);
 
         if (payment is null)
@@ -137,7 +151,16 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
                 "This payment has already been reversed.");
         }
 
+        var reversalBranch = await dbContext.Branches
+            .SingleOrDefaultAsync(value => value.Id == reversalBranchId, cancellationToken);
+        if (reversalBranch is null)
+        {
+            throw new LedgerException(LedgerErrorCode.NotFound, "Reversal branch was not found.");
+        }
+
         payment.ReversedAtUtc = DateTime.UtcNow;
+        payment.ReversalBranchId = reversalBranch.Id;
+        payment.ReversalBranch = reversalBranch;
         payment.ReversalReason = normalizedReason;
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -154,6 +177,8 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
         // Project the payment without loading EF relationships or exposing persistence entities.
         var payment = await dbContext.Payments
             .AsNoTracking()
+            .Include(value => value.Branch)
+            .Include(value => value.ReversalBranch)
             .SingleOrDefaultAsync(value => value.Id == paymentId, cancellationToken);
 
         return payment is null ? null : ToResponse(payment);
@@ -225,9 +250,12 @@ public sealed class PaymentService(FeeLedgerDbContext dbContext) : IPaymentServi
             payment.Id,
             payment.StudentId,
             payment.BranchId,
+            payment.Branch.Name,
             payment.Amount,
             payment.ReceiptNumber,
             AsUtcOffset(payment.ReceivedAtUtc),
+            payment.ReversalBranchId,
+            payment.ReversalBranch?.Name,
             payment.ReversedAtUtc is null
                 ? null
                 : AsUtcOffset(payment.ReversedAtUtc.Value),

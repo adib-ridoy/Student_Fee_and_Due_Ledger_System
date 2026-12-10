@@ -325,12 +325,14 @@ public class LedgerWorkflowTests : IAsyncLifetime
     public async Task DailyCollectionIsScopedToRequestedBranchAndDate()
     {
         Guid otherBranchStudentId;
+        Guid otherBranchId;
         await using (var setupContext = CreateDbContext())
         {
             var catalogService = new CatalogService(setupContext);
             var otherBranch = await catalogService.CreateBranchAsync(
                 new CreateBranchRequest { Name = "Collection isolation branch" },
                 CancellationToken.None);
+            otherBranchId = otherBranch.Id;
             _additionalBranchIds.Add(otherBranch.Id);
 
             var program = await catalogService.CreateProgramAsync(
@@ -368,7 +370,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
 
         var targetDayPayment = await CreatePaymentAsync(30);
         var otherDayPayment = await CreatePaymentAsync(40);
-        var otherBranchPayment = await CreatePaymentForAsync(otherBranchStudentId, 50);
+        var otherBranchPayment = await CreatePaymentForAsync(otherBranchStudentId, otherBranchId, 50);
 
         // Put one receipt at Dhaka midnight, one just before it on the prior day,
         // and the other branch's receipt at the same instant as the target receipt.
@@ -402,6 +404,58 @@ public class LedgerWorkflowTests : IAsyncLifetime
         Assert.Equal(targetDayPayment.Id, Assert.Single(report.Payments).PaymentId);
     }
 
+    // Collection and reversal events belong to the branch handling each cash event, not enrollment.
+    [Fact]
+    public async Task PaymentsAndReversalsUseTheirCashHandlingBranches()
+    {
+        await using var catalogContext = CreateDbContext();
+        var collectionBranch = await new CatalogService(catalogContext).CreateBranchAsync(
+            new CreateBranchRequest { Name = "Cross-branch collection branch" },
+            CancellationToken.None);
+        _additionalBranchIds.Add(collectionBranch.Id);
+
+        var payment = await CreatePaymentForAsync(_studentId, collectionBranch.Id, 60);
+        Assert.Equal(collectionBranch.Id, payment.BranchId);
+        Assert.Equal(collectionBranch.Name, payment.BranchName);
+        Assert.StartsWith(collectionBranch.Code, payment.ReceiptNumber, StringComparison.Ordinal);
+
+        var reversal = await ReverseAsync(
+            payment.Id,
+            "Processed at the enrollment branch",
+            _branchId);
+        Assert.Equal(_branchId, reversal.ReversalBranchId);
+        Assert.Equal("Ledger test branch", reversal.ReversalBranchName);
+
+        // Pin event timestamps to verify that each event is assigned to its processing branch and day.
+        await using (var updateContext = CreateDbContext())
+        {
+            var record = await updateContext.Payments.SingleAsync(value => value.Id == payment.Id);
+            record.ReceivedAtUtc = new DateTime(2026, 4, 4, 17, 59, 0, DateTimeKind.Utc);
+            record.ReversedAtUtc = new DateTime(2026, 4, 4, 18, 0, 0, DateTimeKind.Utc);
+            await updateContext.SaveChangesAsync();
+        }
+
+        await using var reportContext = CreateDbContext();
+        var reportService = new DailyCollectionService(reportContext);
+        var receiptReport = await reportService.GetAsync(
+            collectionBranch.Id,
+            new DateOnly(2026, 4, 4),
+            CancellationToken.None);
+        Assert.Equal(60, receiptReport.GrossReceivedAmount);
+        Assert.Equal(0, receiptReport.ReversedAmount);
+        Assert.Equal(payment.Id, Assert.Single(receiptReport.Payments).PaymentId);
+        Assert.Empty(receiptReport.ReversalEvents);
+
+        var reversalReport = await reportService.GetAsync(
+            _branchId,
+            new DateOnly(2026, 4, 5),
+            CancellationToken.None);
+        Assert.Equal(0, reversalReport.GrossReceivedAmount);
+        Assert.Equal(60, reversalReport.ReversedAmount);
+        Assert.Equal(-60, reversalReport.NetCollectionAmount);
+        Assert.Equal(payment.Id, Assert.Single(reversalReport.ReversalEvents).PaymentId);
+    }
+
     // Reversal restores due, overpayment is rejected, and an already reversed payment conflicts.
     [Fact]
     public async Task ReversedPaymentsStopCountingTowardDueAndCannotBeReversedTwice()
@@ -414,6 +468,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
             var exception = await Assert.ThrowsAsync<LedgerException>(
                 () => new PaymentService(dbContext).CreateAsync(
                     _studentId,
+                    _branchId,
                     71,
                     CancellationToken.None));
 
@@ -431,6 +486,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
         var repeatedReversal = await Assert.ThrowsAsync<LedgerException>(
             () => new PaymentService(reverseContext).ReverseAsync(
                 payment.Id,
+                _branchId,
                 "Duplicate reversal",
                 CancellationToken.None));
 
@@ -528,12 +584,21 @@ public class LedgerWorkflowTests : IAsyncLifetime
         return await CreatePaymentForAsync(_studentId, amount);
     }
 
-    private async Task<PaymentResponse> CreatePaymentForAsync(Guid studentId, int amount)
+    private Task<PaymentResponse> CreatePaymentForAsync(Guid studentId, int amount)
+    {
+        return CreatePaymentForAsync(studentId, _branchId, amount);
+    }
+
+    private async Task<PaymentResponse> CreatePaymentForAsync(
+        Guid studentId,
+        Guid collectionBranchId,
+        int amount)
     {
         // Isolate each operation in a fresh context, just like separate requests.
         await using var dbContext = CreateDbContext();
         return await new PaymentService(dbContext).CreateAsync(
             studentId,
+            collectionBranchId,
             amount,
             CancellationToken.None);
     }
@@ -555,12 +620,16 @@ public class LedgerWorkflowTests : IAsyncLifetime
             CancellationToken.None);
     }
 
-    private async Task ReverseAsync(Guid paymentId, string reason)
+    private async Task<PaymentResponse> ReverseAsync(
+        Guid paymentId,
+        string reason,
+        Guid? reversalBranchId = null)
     {
         // Use a separate context so reversal state is read from PostgreSQL.
         await using var dbContext = CreateDbContext();
-        await new PaymentService(dbContext).ReverseAsync(
+        return await new PaymentService(dbContext).ReverseAsync(
             paymentId,
+            reversalBranchId ?? _branchId,
             reason,
             CancellationToken.None);
     }
@@ -574,6 +643,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
         {
             await new PaymentService(dbContext).CreateAsync(
                 _studentId,
+                _branchId,
                 amount,
                 CancellationToken.None);
             return true;
@@ -594,6 +664,7 @@ public class LedgerWorkflowTests : IAsyncLifetime
         {
             await new PaymentService(dbContext).ReverseAsync(
                 paymentId,
+                _branchId,
                 reason,
                 CancellationToken.None);
             return true;

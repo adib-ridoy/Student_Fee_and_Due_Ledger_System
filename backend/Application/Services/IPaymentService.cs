@@ -7,6 +7,7 @@ public interface IPaymentService
 {
     Task<PaymentResponse> CreateAsync(
         Guid studentId,
+        Guid collectionBranchId,
         int amount,
         CancellationToken cancellationToken);
 
@@ -14,6 +15,7 @@ public interface IPaymentService
 
     Task<PaymentResponse> ReverseAsync(
         Guid paymentId,
+        Guid reversalBranchId,
         string reason,
         CancellationToken cancellationToken);
 }

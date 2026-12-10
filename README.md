@@ -64,12 +64,12 @@ available in Development at <http://localhost:8080/openapi/v1.json>.
 | `GET /programs/{programId}` | Read one program and its current catalog. |
 | `PATCH /courses/{courseId}` | Change the fee used for future enrollments. |
 | `POST /students` | Enroll a student and snapshot selected course fees. |
-| `GET /students?page=1&pageSize=50&branchId=...&search=...` | List/search students in a branch with active paid totals and due (maximum page size: 100). |
+| `GET /students?page=1&pageSize=50&branchId=...&search=...` | List/search students across branches (or filter by enrollment branch) with active paid totals and due (maximum page size: 100). |
 | `GET /students/{studentId}` | Read enrollment totals, due, selected courses, and payment history. |
-| `POST /students/{studentId}/payments` | Record a payment and issue its receipt. |
+| `POST /students/{studentId}/payments` | Record a payment at the request's cashier `branchId` and issue that branch's receipt. |
 | `GET /payments/{paymentId}` | Read a payment receipt and reversal state. |
-| `POST /payments/{paymentId}/reversal` | Reverse a payment with an audit reason. |
-| `GET /branches/{branchId}/collections?date=YYYY-MM-DD` | Report receipts by received date and reversals by processing date in `Asia/Dhaka`, with gross, reversed, and net totals. |
+| `POST /payments/{paymentId}/reversal` | Reverse a payment with an audit reason and the processing `branchId`. |
+| `GET /branches/{branchId}/collections?date=YYYY-MM-DD` | Report receipts collected at the branch and reversals processed there by event date in `Asia/Dhaka`, with gross, reversed, and net totals. |
 
 Create operations return `201 Created` with a `Location` header. Validation and
 business errors use Problem Details; expected status codes include `400`,
@@ -116,7 +116,7 @@ npm.cmd --prefix .\frontend run lint
 ```
 
 The Vitest and React Testing Library tests exercise enrollment validation and
-fee preview, branch-scoped student search and ledger opening, payment and
+fee preview, cross-branch student search and ledger opening, payment and
 reversal success/error feedback, and collection date selection and retry. They
 mock the API boundary, so they do not require a running backend or PostgreSQL.
 
@@ -126,8 +126,9 @@ frontend separately, copy `frontend/.env.example` to `frontend/.env` and set
 `VITE_API_BASE_URL` to the backend origin. The selected cashier branch is
 remembered in the browser; it is workflow context, not authentication. Night
 mode is enabled by default, and the theme toggle remembers the cashier's choice.
-Student search is performed by the API across the selected branch and all
-pages. Redis is intentionally deferred and is not required.
+Student search is performed by the API across all enrollment branches and
+pages. Payments and reversals are attributed to the currently selected cashier
+branch. Redis is intentionally deferred and is not required.
 
 ## Validation
 

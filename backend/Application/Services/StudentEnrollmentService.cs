@@ -105,9 +105,13 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : ISt
             .AsNoTracking()
             // Joining both collections multiplies course rows by payment rows; split them into separate queries.
             .AsSplitQuery()
+            .Include(value => value.Branch)
             .Include(value => value.Courses)
                 .ThenInclude(studentCourse => studentCourse.Course)
             .Include(value => value.Payments)
+                .ThenInclude(payment => payment.Branch)
+            .Include(value => value.Payments)
+                .ThenInclude(payment => payment.ReversalBranch)
             .SingleOrDefaultAsync(value => value.Id == studentId, cancellationToken);
 
         if (student is null)
@@ -131,6 +135,7 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : ISt
         return new StudentLedgerResponse(
             student.Id,
             student.BranchId,
+            student.Branch.Name,
             student.ProgramId,
             student.Name,
             student.Mobile,
@@ -150,9 +155,13 @@ public sealed class StudentEnrollmentService(FeeLedgerDbContext dbContext) : ISt
                 .OrderByDescending(payment => payment.ReceivedAtUtc)
                 .Select(payment => new StudentPaymentResponse(
                     payment.Id,
+                    payment.BranchId,
+                    payment.Branch.Name,
                     payment.Amount,
                     payment.ReceiptNumber,
                     AsUtcOffset(payment.ReceivedAtUtc),
+                    payment.ReversalBranchId,
+                    payment.ReversalBranch?.Name,
                     payment.ReversedAtUtc is null
                         ? null
                         : AsUtcOffset(payment.ReversedAtUtc.Value),
