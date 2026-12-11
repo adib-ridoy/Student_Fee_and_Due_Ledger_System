@@ -1,0 +1,85 @@
+name: student-fee-ledger
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: student_fee_ledger
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fee-ledger-local-only}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: migrator
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=student_fee_ledger;Username=postgres;Password=${POSTGRES_PASSWORD:-fee-ledger-local-only};GSS Encryption Mode=Disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  demo-seed:
+    profiles: ["demo"]
+    image: student-fee-ledger-backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DEMO_DATA_SEED: "true"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=student_fee_ledger;Username=postgres;Password=${POSTGRES_PASSWORD:-fee-ledger-local-only};GSS Encryption Mode=Disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  backend:
+    image: student-fee-ledger-backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=student_fee_ledger;Username=postgres;Password=${POSTGRES_PASSWORD:-fee-ledger-local-only};GSS Encryption Mode=Disable"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      demo-seed:
+        condition: service_completed_successfully
+        required: false
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    name: student_fee_ledger_postgres_data

@@ -18,10 +18,90 @@ and integrates with those APIs.
 
 ## Prerequisites
 
-- .NET 10 SDK
-- Node.js 20.19+ or 22.12+, with npm
-- PostgreSQL
+- Docker Desktop or Docker Engine with Docker Compose v2 for the containerized setup.
+- For running services directly on the host: .NET 10 SDK, Node.js 20.19+ or 22.12+ with npm, and PostgreSQL.
 - k6 (only needed for the staging payment API load test)
+
+## Run the full project with Docker Compose
+
+Docker Compose starts PostgreSQL, applies database migrations, and runs the API
+and frontend. For this workflow, Docker is the only application that needs to
+be installed on the host. The first run downloads the base images and restores
+the .NET and npm dependencies, so an internet connection is required.
+
+From the repository root:
+
+```bash
+docker compose up
+```
+
+Open the frontend at <http://localhost:5173>. The API is also available at
+<http://localhost:8080>, and its health endpoint is
+<http://localhost:8080/health>. PostgreSQL is available only to the containers
+on their private Compose network; it is not published to a host port.
+
+PostgreSQL stores its files in the named Docker volume
+`student_fee_ledger_postgres_data`. Stop and remove the containers with
+`docker compose down`, then run `docker compose up` again to continue using the
+same data. **Do not use `docker compose down --volumes`** unless you intend to
+delete the database volume and all data in it. The default database password
+is for local development only. Set `POSTGRES_PASSWORD` in the shell before
+the first startup if you need to override it; changing this variable after
+PostgreSQL has initialized its volume does not rotate the database user's
+password. Do not expose this setup as a production service.
+
+The Compose database is separate from any PostgreSQL installation or database
+already on the host. Existing host database contents are not imported
+automatically. The Docker volume persists data on this machine, but it is not
+a backup; back it up separately if the data matters.
+
+After changing source files, rebuild the images with:
+
+```bash
+docker compose up --build
+```
+
+To run the stack in the background, use `docker compose up -d`; view its
+status and logs with `docker compose ps` and `docker compose logs -f`.
+
+### Optional demo data
+
+For a disposable walkthrough, run:
+
+```bash
+docker compose --profile demo up
+```
+
+This applies migrations, inserts fictional example records, then starts the
+API and frontend. The demo includes a branch, a program and courses, two
+students, and example payments including a reversal. It uses invented names
+and placeholder mobile numbers; it contains no real student or payment data.
+The seeder runs once per database and does not change its records on later
+starts. The normal `docker compose up` command does not add demo records to a
+new database. To stop the demo stack while keeping its database, use
+`docker compose --profile demo down`.
+
+> **Warning:** Use the demo profile only with a disposable demo database. It
+> adds fictional records to the Compose database, including when that database
+> already contains data. Do not enable it for a database you intend to use
+> permanently or for production.
+
+The recommended workflow is to use demo data first to explore and test the
+project. When you are ready to use the app with your own records in a clean
+database, first make sure you no longer need **any** data in the Docker
+database, then run:
+
+```bash
+docker compose --profile demo down --volumes
+docker compose up -d
+```
+
+The first command permanently deletes the PostgreSQL volume, including demo
+records and any other records you added. The second recreates the database
+schema and starts the app without demo data, ready for you to enter your own
+records. Afterward, use `docker compose down` (without `--volumes`) to stop the
+app while preserving your data. Never use `--volumes` to reset a database you
+intend to keep.
 
 ## Run locally (Windows PowerShell)
 
