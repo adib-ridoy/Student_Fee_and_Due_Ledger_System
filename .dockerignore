@@ -1,0 +1,13 @@
+.git
+.vs
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/TestResults
+**/test-results
+load-test-results
+.env
+.env.*
+!.env.example
+*.user

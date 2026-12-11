@@ -53,6 +53,26 @@ assignment's stated scope.
   specification's minimum versions.
 - Redis is deferred until the end of the project and will only be added if a
   concrete caching need is identified. PostgreSQL remains the source of truth.
+- Provide fictional demo records only through an explicitly requested Docker
+  Compose `demo` profile. This lets reviewers explore the workflows immediately
+  without silently mixing sample records into a fresh database intended for
+  real use.
+- Treat demo data as a disposable evaluation stage: it makes it easier to test
+  and understand the workflows before entering practical records. When the user
+  is ready to start clean, they can explicitly delete the Compose database
+  volume and start without the demo profile. Make this reset a deliberate user
+  action because it permanently deletes all data in that volume, not just the
+  seeded records; never clear it automatically.
+- Apply EF Core migrations before demo seeding, and run the seeder as a
+  one-shot service that must succeed before the API starts in demo mode. Keep
+  the seed transactional and repeat-safe so a restart cannot duplicate or
+  overwrite sample records, student balances, payments, or receipt numbers.
+- Keep demo seed records in application code rather than a full database dump.
+  The schema remains owned by EF migrations, and the sample records can evolve
+  with that schema without restoring stale PostgreSQL metadata.
+- Demo mobile values are reserved placeholders, and all sample names and
+  payment events are fabricated. Never export local student data into the
+  repository as demo content.
 
 ### Enrollment and money
 
