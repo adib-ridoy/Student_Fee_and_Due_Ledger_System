@@ -6,15 +6,15 @@ collection reports.
 
 The backend includes the PostgreSQL schema and APIs for branch/program/course
 setup, enrollment, student balances, payments, reversals, receipts, and daily
-collection reports. The React frontend provides the cashier and setup screens
-and integrates with those APIs.
+collection reports. The React frontend provides separate **Branches** and
+**Programs & Courses** pages alongside the cashier screens.
 
 ## Technology
 
 - Backend: C# / ASP.NET Core Web API on .NET 10
 - Frontend: React 19, TypeScript, and Vite
 - Database: PostgreSQL, managed with EF Core Code First migrations
-- Optional cache: Redis (only if justified; see [DECISIONS.md](DECISIONS.md))
+- Cache: Redis for branch and program lists (optional when running on the host)
 
 ## Prerequisites
 
@@ -24,10 +24,10 @@ and integrates with those APIs.
 
 ## Run the full project with Docker Compose
 
-Docker Compose starts PostgreSQL, applies database migrations, and runs the API
-and frontend. For this workflow, Docker is the only application that needs to
-be installed on the host. The first run downloads the base images and restores
-the .NET and npm dependencies, so an internet connection is required.
+Docker Compose starts PostgreSQL and Redis, applies database migrations, and
+runs the API and frontend. For this workflow, Docker is the only application
+that needs to be installed on the host. The first run downloads the base images
+and restores the .NET and npm dependencies, so an internet connection is required.
 
 From the repository root:
 
@@ -37,8 +37,8 @@ docker compose up
 
 Open the frontend at <http://localhost:5173>. The API is also available at
 <http://localhost:8080>, and its health endpoint is
-<http://localhost:8080/health>. PostgreSQL is available only to the containers
-on their private Compose network; it is not published to a host port.
+<http://localhost:8080/health>. PostgreSQL and Redis are available only to the
+containers on their private Compose network; neither is published to a host port.
 
 PostgreSQL stores its files in the named Docker volume
 `student_fee_ledger_postgres_data`. Stop and remove the containers with
@@ -102,6 +102,43 @@ schema and starts the app without demo data, ready for you to enter your own
 records. Afterward, use `docker compose down` (without `--volumes`) to stop the
 app while preserving your data. Never use `--volumes` to reset a database you
 intend to keep.
+
+### Redis catalog cache
+
+Redis avoids repeatedly querying PostgreSQL for the branch and program lists
+used by the UI. This is a targeted optimization, not a measured performance
+claim. PostgreSQL remains the source of truth.
+
+- `GET /branches` caches the branch list; creating a branch invalidates it.
+- `GET /programs` caches programs and their current course fees; creating a
+  program or changing a course fee invalidates it.
+- On a cache miss, the API reads PostgreSQL, saves the result in Redis for up
+  to 30 seconds, and returns it. On a hit, it returns the cached list. An
+  invalidation version prevents an older in-flight query from repopulating a
+  list after it has been invalidated.
+- Student ledgers, balances, payments, receipts, reports, and individual
+  branch or program lookups are not cached. Payment validation always uses
+  PostgreSQL. Enrollment also reads current fees from PostgreSQL, so a briefly
+  stale cached course fee is never used as the enrolled fee.
+- If Redis is unavailable, the API logs a warning and reads PostgreSQL instead.
+  A database update and cache invalidation are not one transaction: an outage,
+  a process stopping between them, or direct database changes may leave a
+  catalog list stale until its short expiry. Redis itself has no persistent
+  volume; losing it does not delete the PostgreSQL data.
+
+Compose configures Redis automatically. For host-only development, caching is
+disabled unless you have a separate Redis server and set this variable before
+starting the backend:
+
+```powershell
+$env:ConnectionStrings__Redis = "localhost:6379"
+```
+
+Use separate Redis instances or set `Redis__KeyPrefix` to a distinct value for
+each database/environment; sharing cache keys between different databases
+would mix their catalog data. Redis in Compose has no authentication and is
+intended only for local development. Do not expose it or use this Compose
+configuration for production.
 
 ## Run locally (Windows PowerShell)
 
@@ -202,6 +239,9 @@ npm.cmd run dev
 ```
 
 Open the local URL printed by Vite (normally <http://localhost:5173>).
+Use **Branches** to view and create branches. Use **Programs & Courses** to
+create programs and manage course fees for the branch selected in the cashier
+branch dropdown. If no branch exists, that page links to **Branches** first.
 
 Run the frontend workflow tests, production build, and lint checks from the
 repository root:
@@ -212,8 +252,8 @@ npm.cmd --prefix .\frontend run build
 npm.cmd --prefix .\frontend run lint
 ```
 
-The Vitest and React Testing Library tests exercise enrollment validation and
-fee preview, cross-branch student search and ledger opening, payment and
+The Vitest and React Testing Library tests exercise branch and program setup,
+enrollment validation and fee preview, cross-branch student search and ledger opening, payment and
 reversal success/error feedback, collection date selection and retry, and the
 branch due summary with error/retry behavior. They mock the API boundary, so
 they do not require a running backend or PostgreSQL.
@@ -226,7 +266,7 @@ remembered in the browser; it is workflow context, not authentication. Night
 mode is enabled by default, and the theme toggle remembers the cashier's choice.
 Student search is performed by the API across all enrollment branches and
 pages. Payments and reversals are attributed to the currently selected cashier
-branch. Redis is intentionally deferred and is not required.
+branch. Redis is optional when running the backend directly on the host.
 
 ## Validation
 
@@ -257,10 +297,20 @@ the real ASP.NET pipeline in process and verify
 create/read/payment/reversal/report responses, Problem Details, and `Location`
 headers. Unit tests cover discount boundaries and HTTP error mapping.
 
-To run only tests that do not require PostgreSQL:
+The Redis integration tests are skipped unless `FEE_LEDGER_TEST_REDIS` points
+to a disposable Redis instance. They use unique test keys and verify cache
+hits, expiry, invalidation, and concurrent invalidation. The API test also
+requires the dedicated PostgreSQL test database configured above:
 
 ```powershell
-dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName!~LedgerWorkflowTests"
+$env:FEE_LEDGER_TEST_REDIS = "localhost:6379"
+dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName~RedisCatalog"
+```
+
+To run only tests that do not require PostgreSQL or Redis:
+
+```powershell
+dotnet test .\backend.tests\backend.tests.csproj --filter "FullyQualifiedName~FeeCalculatorTests|FullyQualifiedName~LedgerExceptionHandlerTests"
 ```
 
 To run the payment throughput check by itself and display its short-batch result:
@@ -272,8 +322,8 @@ dotnet test .\backend.tests\backend.tests.csproj --configuration Release --filte
 ### GitHub Actions CI
 
 The `CI` workflow in `.github/workflows/ci.yml` runs on every push and pull
-request. Its backend job starts a temporary PostgreSQL 16 service, waits for its
-health check, and runs the complete test suite against the dedicated
+request. Its backend job starts temporary PostgreSQL 16 and Redis services,
+waits for their health checks, and runs the complete test suite against the dedicated
 `student_fee_ledger_tests` database. The service uses trust authentication only
 inside the isolated, short-lived CI job, so no database password is stored in
 the workflow. Never use this authentication mode for a shared or production

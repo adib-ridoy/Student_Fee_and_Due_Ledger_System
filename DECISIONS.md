@@ -51,8 +51,9 @@ assignment's stated scope.
 
 - The initial scaffold uses .NET 10, React 19, and TypeScript, all within the
   specification's minimum versions.
-- Redis is deferred until the end of the project and will only be added if a
-  concrete caching need is identified. PostgreSQL remains the source of truth.
+- Use Redis as an optional cache for branch and program lists; PostgreSQL
+  remains the source of truth. This is a focused candidate for reducing
+  repeated catalog queries, not a claim of measured performance improvement.
 - Provide fictional demo records only through an explicitly requested Docker
   Compose `demo` profile. This lets reviewers explore the workflows immediately
   without silently mixing sample records into a fresh database intended for
@@ -73,6 +74,34 @@ assignment's stated scope.
 - Demo mobile values are reserved placeholders, and all sample names and
   payment events are fabricated. Never export local student data into the
   repository as demo content.
+
+### Redis use cases and decision
+
+- Common Redis use cases include caching, shared session storage, rate
+  limiting, queues and background jobs, publish/subscribe messaging and
+  streams, counters, leaderboards, geospatial lookups, and distributed
+  coordination or locks. These are examples rather than an exhaustive list;
+  each has different reliability and operational requirements.
+- Choose branch and program lists as a small, understandable cache-aside use
+  case: the UI repeatedly reads them, and they generally change less often than
+  financial records. Programs include current course fees, so program creation
+  and course fee changes must invalidate that list; branch creation invalidates
+  the branch list.
+- Keep entries for at most 30 seconds and invalidate after successful catalog
+  writes. A Redis version check prevents a read begun before an invalidation
+  from writing its older result back afterward. PostgreSQL and Redis do not
+  share a transaction, so invalidation failures, a crash between database
+  commit and invalidation, and changes made outside the API may temporarily
+  leave lists stale. The short expiry bounds this risk without claiming strict
+  consistency.
+- On Redis connection or operation failures, log the problem and query
+  PostgreSQL instead; cache failure must not make catalog operations depend on
+  Redis. Do not cache student balances, payments, receipts, or reports, and
+  never use Redis as the authority for validating financial transactions.
+- Compose enables a local, non-persistent Redis cache. Host execution remains
+  usable without Redis. Separate database environments need separate Redis
+  instances or key prefixes so they cannot return each other's cached data.
+  The local Compose configuration is not production-ready.
 
 ### Enrollment and money
 
@@ -292,10 +321,10 @@ assignment's stated scope.
 - Counting reversals on the reversal date preserves the history of what was
   collected and later corrected on each day, rather than silently changing an
   earlier report.
-- Redis is optional. Do not add it unless measurements identify a concrete
-  cache or coordination need. PostgreSQL transactions remain the source of
-  truth for money, receipt allocation, and ledger consistency; a cache must
-  never become authoritative for those values.
+- Redis is optional for the catalog. Measure before expanding its use.
+  PostgreSQL transactions remain the source of truth for money, receipt
+  allocation, and ledger consistency; a cache must never become authoritative
+  for those values.
 
 ## 5. Code quality conventions
 

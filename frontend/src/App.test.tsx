@@ -151,6 +151,92 @@ beforeEach(() => {
 })
 
 describe('cashier workflows', () => {
+  it('guides a new user from programs to branch creation and selects the new branch', async () => {
+    vi.mocked(api.getBranches).mockResolvedValue([])
+    vi.mocked(api.getPrograms).mockResolvedValue([])
+    vi.mocked(api.createBranch).mockResolvedValue(branch)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /Programs & Courses/ }))
+    expect(await screen.findByText('A program must belong to a branch.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Program name')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go to Branches' }))
+    expect(screen.getByRole('heading', { name: 'Branches' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Program name')).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Branch name'), 'Dhaka Branch')
+    await user.click(screen.getByRole('button', { name: 'Create branch' }))
+    expect(api.createBranch).toHaveBeenCalledWith('Dhaka Branch')
+    const branchTable = await screen.findByRole('table')
+    expect(within(branchTable).getByText('Dhaka Branch')).toBeInTheDocument()
+    expect(within(branchTable).getByText('01')).toBeInTheDocument()
+    expect(screen.getByLabelText('Cashier branch')).toHaveValue(branch.id)
+
+    await user.click(screen.getByRole('button', { name: /Programs & Courses/ }))
+    expect(screen.getByLabelText('Program name')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Branch name')).not.toBeInTheDocument()
+  })
+
+  it('manages programs and course fees for the selected branch', async () => {
+    const otherBranch: Branch = { id: 'branch-2', name: 'Chattogram Branch', code: '02' }
+    const otherProgram: Program = {
+      ...program,
+      id: 'program-2',
+      branchId: otherBranch.id,
+      branchName: otherBranch.name,
+      name: 'Design',
+      courses: [{ id: 'course-3', trainingProgramId: 'program-2', name: 'Design Basics', currentFee: 4_000 }],
+    }
+    vi.mocked(api.getBranches).mockResolvedValue([branch, otherBranch])
+    vi.mocked(api.getPrograms).mockResolvedValue([program, otherProgram])
+    vi.mocked(api.createProgram).mockResolvedValue(otherProgram)
+    vi.mocked(api.updateCourseFee).mockResolvedValue({ ...otherProgram.courses[0], currentFee: 5_000 })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /Programs & Courses/ }))
+    await screen.findByRole('heading', { name: program.name })
+    expect(screen.queryByRole('heading', { name: otherProgram.name })).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Cashier branch'), otherBranch.id)
+    expect(await screen.findByRole('heading', { name: otherProgram.name })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: program.name })).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Program name'), 'New Program')
+    await user.type(screen.getByLabelText('Course 1'), 'New Course')
+    await user.type(screen.getByLabelText('Fee (BDT)'), '3000')
+    await user.click(screen.getByRole('button', { name: 'Create program' }))
+    await waitFor(() => expect(api.createProgram).toHaveBeenCalledWith({
+      branchId: otherBranch.id,
+      name: 'New Program',
+      courses: [{ name: 'New Course', currentFee: 3_000 }],
+    }))
+
+    const feeInput = await screen.findByLabelText('New fee for Design Basics')
+    await user.clear(feeInput)
+    await user.type(feeInput, '5000')
+    await user.click(screen.getByRole('button', { name: 'Update' }))
+    await waitFor(() => expect(api.updateCourseFee).toHaveBeenCalledWith('course-3', 5_000))
+  })
+
+  it('does not claim that branches are missing when loading them fails', async () => {
+    vi.mocked(api.getBranches)
+      .mockRejectedValueOnce(new Error('Branch service unavailable'))
+      .mockResolvedValueOnce([branch])
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByText('Branch service unavailable')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Programs & Courses/ }))
+    expect(screen.queryByText('A program must belong to a branch.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to Branches' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Branches/ }))
+    expect(screen.getByRole('button', { name: 'Create branch' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('table')).toHaveTextContent(branch.name)
+    expect(screen.getByRole('button', { name: 'Create branch' })).toBeEnabled()
+  })
+
   it('starts in night mode and remembers the cashier’s theme choice', async () => {
     const user = userEvent.setup()
     const firstRender = render(<App />)

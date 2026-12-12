@@ -1,6 +1,10 @@
 name: student-fee-ledger
 
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -57,6 +61,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=student_fee_ledger;Username=postgres;Password=${POSTGRES_PASSWORD:-fee-ledger-local-only};GSS Encryption Mode=Disable"
+      ConnectionStrings__Redis: "redis:6379"
     ports:
       - "8080:8080"
     depends_on:

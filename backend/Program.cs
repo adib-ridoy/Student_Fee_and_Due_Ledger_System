@@ -15,7 +15,16 @@ builder.Services.AddDbContext<FeeLedgerDbContext>(options =>
     options.UseNpgsql(connectionString));
 
 builder.Services.AddScoped<DemoDataSeeder>();
-builder.Services.AddScoped<ICatalogService, CatalogService>();
+builder.Services.AddScoped<CatalogService>();
+if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Redis")))
+{
+    builder.Services.AddScoped<ICatalogService>(services => services.GetRequiredService<CatalogService>());
+}
+else
+{
+    builder.Services.AddSingleton<RedisCatalogCache>();
+    builder.Services.AddScoped<ICatalogService, CachedCatalogService>();
+}
 builder.Services.AddScoped<IStudentEnrollmentService, StudentEnrollmentService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IDailyCollectionService, DailyCollectionService>();

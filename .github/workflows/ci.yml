@@ -18,6 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
       postgres:
         image: postgres:16
         env:
@@ -37,6 +46,7 @@ jobs:
       # The backend integration tests apply migrations to this dedicated CI database.
       # No password is needed for the isolated, short-lived PostgreSQL service above.
       FEE_LEDGER_TEST_CONNECTION_STRING: "Host=127.0.0.1;Port=5432;Database=student_fee_ledger_tests;Username=postgres"
+      FEE_LEDGER_TEST_REDIS: "127.0.0.1:6379"
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -49,7 +59,7 @@ jobs:
       - name: Restore backend test dependencies
         run: dotnet restore ./backend.tests/backend.tests.csproj
 
-      - name: Run backend tests against PostgreSQL
+      - name: Run backend tests against PostgreSQL and Redis
         run: >-
           dotnet test ./backend.tests/backend.tests.csproj
           --no-restore
