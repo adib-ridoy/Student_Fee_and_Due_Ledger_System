@@ -20,7 +20,7 @@ collection reports. The React frontend provides separate **Branches** and
 
 - Docker Desktop or Docker Engine with Docker Compose v2 for the containerized setup.
 - For running services directly on the host: .NET 10 SDK, Node.js 20.19+ or 22.12+ with npm, and PostgreSQL.
-- k6 (only needed for the staging payment API load test)
+- Node.js and k6 (needed for the local or staging payment API load test)
 
 ## Run the full project with Docker Compose
 
@@ -361,7 +361,20 @@ workflow file. If the repository is recreated or moved, configure an equivalent
 ruleset under **Settings → Rules → Rulesets** and ensure its required check
 names match the workflow's job names.
 
-### Optional local API load test
+## Load testing
+
+The project has two different API load tests:
+
+| Test | Requests | Purpose |
+| --- | --- | --- |
+| Local read-only test | GET requests to health, catalog, and student endpoints | Exercise read endpoints without changing ledger records |
+| Payment write test | POST requests creating payments for synthetic students | Measure payment responses and receipt allocation under concurrent load |
+
+Both create traffic and can slow down the target. The payment test also writes
+thousands of records, so use it **only with a disposable database**. Neither
+test is a substitute for testing on representative staging infrastructure.
+
+### Optional local read-only API load test
 
 The read-only load-test script exercises `GET /health`, catalog, branch, and
 paginated student endpoints. It never creates or changes ledger data, follows
@@ -392,16 +405,289 @@ latency. A non-2xx response or network/timeout failure makes the command exit
 with a nonzero status; use the results as a local comparison, not as a
 production capacity guarantee.
 
-### Staging payment API load test
+### Payment API load test: what it measures
 
-The staging-only write test sends 83 `POST /students/{studentId}/payments`
-requests per second for 60 seconds (4,980 requests total), using a distinct
-synthetic student per request and one branch. It preallocates 32 virtual users
-and can scale to 64; it reports started requests, achieved rate, dropped
-iterations, HTTP failure and payment-response success rates, status counts, and
-average/p50/p90/p95/p99/max latency. It writes a JSON report under the ignored
-`load-test-results/` directory. This is a payment-write scenario, not a mixed
-read/write workload.
+This is a **constant-arrival-rate, payment-write HTTP API load test**. k6
+schedules 83 `POST /students/{studentId}/payments` requests per second for
+60 seconds (4,980 scheduled requests), with a distinct synthetic student per
+request and the same collecting branch. It starts with 32 virtual users and
+can use up to 64. If all users are busy, scheduled iterations are dropped.
+
+It reports started requests, achieved rate, dropped iterations, HTTP failures,
+response checks, status counts, and average/p50/p90/p95/p99/max latency.
+For example, p95 is the response time at or below which 95% of the measured
+requests completed. A request times out after 10 seconds. The test fails if
+any request fails, a payment response check fails, or an arrival is dropped.
+
+Benefits of this test:
+
+- It exercises the real payment HTTP endpoint and database transactions under
+  concurrent requests, rather than only testing one payment at a time.
+- It highlights slow responses, errors, dropped requests, and possible
+  contention around branch receipt allocation.
+- Repeating the same workload in a controlled environment helps compare
+  changes. Inspect persisted payments and unique receipts separately; the
+  HTTP response check alone does not prove database-wide correctness.
+
+This is not a mixed read/write test, a Redis cache benchmark, or proof of
+production capacity. The payment write path uses PostgreSQL, not the Redis
+catalog cache. The rate, duration, and single-branch scenario are fixed in the
+current script; testing lower rates or multiple collecting branches requires
+changes to the test setup.
+
+### Run the payment test locally
+
+> **Warning:** The seeder creates 4,980 synthetic students and the test creates
+> real payment rows in its target database. Never point either script at your
+> normal Compose database, demo database you want to keep, shared database,
+> production, or real student records. The API has no authentication; keep
+> the test private. The scripts do not remove their records.
+>
+> The normal Compose file explicitly names its volume
+> `student_fee_ledger_postgres_data`. A different Compose project name alone
+> does **not** make that volume disposable. The overlay below changes both the
+> database and the volume and publishes the API only on loopback.
+
+Run these steps from the repository root in the **same Windows PowerShell
+session**. Start Docker Desktop first and install Node.js and k6. Check that
+`node --version` and `k6 version` work. The Docker Compose version must support
+the `!override` tag. If k6 is installed but not on `PATH`, use its full
+executable path instead of `k6` in the commands below. The first build and
+database initialization can take time.
+
+1. Create a separate Compose overlay. The checks prevent this example from
+   reusing an existing test project, volume, or overlay file:
+
+```powershell
+$project = "feeledger-payment-loadtest-local"
+$volume = "feeledger-payment-loadtest-local-postgres-data"
+$overlay = Join-Path $env:TEMP "feeledger-payment-loadtest-local.yaml"
+if (Test-Path -LiteralPath $overlay) { throw "Overlay already exists; inspect it first." }
+if (@(docker ps -aq --filter "label=com.docker.compose.project=$project").Count -gt 0) {
+    throw "Test project containers already exist; inspect them first."
+}
+if (@(docker volume ls -q | Where-Object { $_ -eq $volume }).Count -gt 0) {
+    throw "Test volume already exists; inspect it first."
+}
+$overlayText = @'
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: student_fee_ledger_load_test
+      POSTGRES_PASSWORD: load-test-local-only
+  migrate:
+    image: feeledger-payment-loadtest-local-migrate
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=student_fee_ledger_load_test;Username=postgres;Password=load-test-local-only;GSS Encryption Mode=Disable"
+  backend:
+    image: feeledger-payment-loadtest-local-backend
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=student_fee_ledger_load_test;Username=postgres;Password=load-test-local-only;GSS Encryption Mode=Disable"
+    ports: !override
+      - "127.0.0.1::8080"
+volumes:
+  postgres_data:
+    name: feeledger-payment-loadtest-local-postgres-data
+'@
+[System.IO.File]::WriteAllText($overlay, $overlayText)
+```
+
+2. Verify the merged configuration, then build and start only the required
+   services. Stop if a command fails; do not continue with another API or volume.
+
+```powershell
+$config = docker compose -p $project -f .\compose.yaml -f $overlay config --format json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $config.volumes.postgres_data.name -ne $volume -or
+    $config.services.postgres.environment.POSTGRES_DB -ne "student_fee_ledger_load_test" -or
+    $config.services.backend.ports.Count -ne 1 -or
+    $config.services.backend.ports[0].host_ip -ne "127.0.0.1") {
+    throw "Unexpected test configuration; do not start the workload."
+}
+docker compose -p $project -f .\compose.yaml -f $overlay up -d --build postgres redis migrate backend
+if ($LASTEXITCODE -ne 0) { throw "Test stack did not start; inspect its status and logs." }
+```
+
+3. Find the **backend API base URL** and verify the database before creating
+   data. The port is chosen automatically and can differ on every run. Do not
+   use the frontend URL or add `/health` to the base URL.
+
+```powershell
+$address = docker compose -p $project -f .\compose.yaml -f $overlay port backend 8080
+if ($LASTEXITCODE -ne 0 -or $address -notmatch '^127\.0\.0\.1:[0-9]+$') {
+    throw "Backend is not bound to the expected loopback address."
+}
+$baseUrl = "http://$address"
+Write-Output "API base URL: $baseUrl"
+$health = Invoke-RestMethod "$baseUrl/health"
+if ($health.status -ne "ok" -or $health.database -ne "connected") {
+    throw "API is not ready."
+}
+$dbContainer = "$project-postgres-1"
+$backendContainer = "$project-backend-1"
+$mount = @(docker inspect $dbContainer | ConvertFrom-Json)[0].Mounts |
+    Where-Object { $_.Destination -eq "/var/lib/postgresql/data" }
+$backendEnv = @(docker inspect $backendContainer | ConvertFrom-Json)[0].Config.Env
+if ($mount.Name -ne $volume -or
+    -not ($backendEnv -match '^ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=student_fee_ledger_load_test;')) {
+    throw "Unexpected database mount or backend connection; do not seed."
+}
+$query = 'SELECT current_database(), (SELECT count(*) FROM "Branches"), (SELECT count(*) FROM "Students"), (SELECT count(*) FROM "Payments");'
+$databaseCheck = $query | docker exec -i $dbContainer psql -U postgres -d student_fee_ledger_load_test --no-psqlrc --tuples-only --no-align
+if ($LASTEXITCODE -ne 0 -or $databaseCheck.Trim() -ne 'student_fee_ledger_load_test|0|0|0') {
+    throw "Test database is not empty or could not be verified."
+}
+```
+
+The health endpoint confirms connectivity, not isolation by itself; the mount,
+connection, and empty-database checks are also necessary. If any check fails,
+stop and investigate before continuing.
+
+4. Create a synthetic branch, program, and one-taka course, then seed the
+   students. The names and IDs below belong only to this disposable database.
+   The variable names say `STAGING` because the same scripts support isolated
+   staging; loopback HTTP is also accepted for a disposable local run.
+
+```powershell
+$branch = Invoke-RestMethod -Method Post -Uri "$baseUrl/branches" -ContentType "application/json" -Body '{"name":"Load Test Branch"}'
+$programBody = @{
+    branchId = $branch.id
+    name = "Load Test Program"
+    courses = @(@{ name = "Load Test Course"; currentFee = 1 })
+} | ConvertTo-Json -Depth 5 -Compress
+$program = Invoke-RestMethod -Method Post -Uri "$baseUrl/programs" -ContentType "application/json" -Body $programBody
+if (-not $branch.id -or -not $program.id -or -not $program.courses[0].id) {
+    throw "Synthetic catalog creation failed."
+}
+$run = Get-Date -Format "yyyyMMdd-HHmmss"
+$env:FEE_LEDGER_LOAD_TEST_ENVIRONMENT = "isolated-staging"
+$env:FEE_LEDGER_LOAD_TEST_CONFIRMATION = "I_CONFIRM_ISOLATED_STAGING_ONLY"
+$env:FEE_LEDGER_STAGING_API_URL = $baseUrl
+$env:FEE_LEDGER_STAGING_API_APPROVED_HOST = ([uri]$baseUrl).Authority
+$env:FEE_LEDGER_STAGING_BRANCH_ID = $branch.id
+$env:FEE_LEDGER_STAGING_PROGRAM_ID = $program.id
+$env:FEE_LEDGER_STAGING_COURSE_ID = $program.courses[0].id
+$env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE = ".\load-test-results\payment-fixtures-local-$run.json"
+$env:FEE_LEDGER_LOAD_TEST_REPORT_FILE = ".\load-test-results\payment-api-load-summary-local-$run.json"
+node .\scripts\seed-payment-load-fixtures.mjs
+if ($LASTEXITCODE -ne 0) { throw "Seeding failed; partial synthetic data may remain. Reset the disposable database before retrying." }
+$env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE = (Resolve-Path $env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE).Path
+```
+
+Seeding is outside the measured 60-second run. It uses up to four concurrent
+requests and creates one student per scheduled payment.
+
+5. Run the test. The generated JSON reports are saved in the Git-ignored
+   `load-test-results` directory. A nonzero k6 exit code means the run or a
+   threshold failed; it does not mean that no payments were saved.
+
+```powershell
+$k6Env = @(
+    "FEE_LEDGER_LOAD_TEST_ENVIRONMENT=$env:FEE_LEDGER_LOAD_TEST_ENVIRONMENT",
+    "FEE_LEDGER_LOAD_TEST_CONFIRMATION=$env:FEE_LEDGER_LOAD_TEST_CONFIRMATION",
+    "FEE_LEDGER_STAGING_API_URL=$env:FEE_LEDGER_STAGING_API_URL",
+    "FEE_LEDGER_STAGING_API_APPROVED_HOST=$env:FEE_LEDGER_STAGING_API_APPROVED_HOST",
+    "FEE_LEDGER_STAGING_BRANCH_ID=$env:FEE_LEDGER_STAGING_BRANCH_ID",
+    "FEE_LEDGER_LOAD_TEST_FIXTURES_FILE=$env:FEE_LEDGER_LOAD_TEST_FIXTURES_FILE",
+    "FEE_LEDGER_LOAD_TEST_REPORT_FILE=$env:FEE_LEDGER_LOAD_TEST_REPORT_FILE"
+)
+$k6Args = @('run', '--summary-export', ".\load-test-results\k6-summary-local-$run.json")
+foreach ($entry in $k6Env) { $k6Args += @('--env', $entry) }
+$k6Args += '.\scripts\payment-api-load-test.js'
+k6 @k6Args
+Write-Output "k6 exit code: $LASTEXITCODE"
+```
+
+The [database sampler](scripts/sample-payment-load-db.ps1) can collect
+additional PostgreSQL activity when configured with access to the disposable
+database and `psql`. The overlay above does not publish PostgreSQL to the host,
+so using this sampler requires a separate, safely configured connection. Its
+aggregate samples do not identify the blocking query or establish a root cause.
+Monitor host CPU, memory, and disk separately.
+
+6. Before cleanup, compare committed payments with the response count. A
+   client timeout does **not** prove the server failed to commit; never blindly
+   retry a real payment.
+
+```powershell
+$query = 'SELECT count(*) AS payments, count(DISTINCT "ReceiptNumber") AS unique_receipts FROM "Payments";'
+$query | docker exec -i $dbContainer psql -U postgres -d student_fee_ledger_load_test --no-psqlrc --csv
+```
+
+When finished, preserve any reports you need. The following deletes **all**
+data in the specifically named disposable volume. Use it only with the same
+verified overlay and project; do not replace it with ordinary
+`docker compose down --volumes`:
+
+```powershell
+if ($project -ne "feeledger-payment-loadtest-local" -or
+    $volume -ne "feeledger-payment-loadtest-local-postgres-data") {
+    throw "Unexpected project or volume; refusing cleanup."
+}
+$config = docker compose -p $project -f .\compose.yaml -f $overlay config --format json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $config.volumes.postgres_data.name -ne $volume) {
+    throw "Unexpected volume; refusing cleanup."
+}
+$volumeInfo = @(docker volume inspect $volume | ConvertFrom-Json)[0]
+if ($LASTEXITCODE -ne 0 -or $volumeInfo.Labels.'com.docker.compose.project' -ne $project) {
+    throw "Unexpected volume owner; refusing cleanup."
+}
+docker compose -p $project -f .\compose.yaml -f $overlay down --volumes
+if ($LASTEXITCODE -ne 0) { throw "Cleanup failed; inspect the test project." }
+Remove-Item -LiteralPath $overlay
+```
+
+For another run, repeat from step 1 with a fresh disposable database and new
+fixtures. Do not reuse students whose payment may already have been committed.
+
+### Local payment test result: 12 December 2026
+
+One local Docker run used an isolated database, one branch, 4,980 synthetic
+students, and the 83 requests/second target for 60 seconds. It reused previously
+built backend images. It **failed** the strict test thresholds:
+
+| Metric | Result |
+| --- | ---: |
+| Scheduled / started | 4,980 / 1,430 |
+| Successful HTTP 201 responses | 1,311 |
+| Timed-out requests | 119 (8.32% of started requests) |
+| Dropped arrivals | 3,550 |
+| Reported request rate | 22.62 requests/second, including the completion period |
+| Average / p50 latency | 2,749.7 ms / 1,403.8 ms |
+| p95 / p99 latency | 9,999.5 ms / 10,000.7 ms |
+
+After the run, PostgreSQL contained 1,315 payments with 1,315 unique receipts:
+four more payments than successful responses. A client timeout can occur even
+when the payment is committed, so check the ledger before retrying.
+
+**Observations and possible causes to investigate:**
+
+- **Branch-lock contention:** One database snapshot showed 63 sessions waiting
+  on the branch-lock query. All test payments used the same collecting branch,
+  whose receipt counter is locked inside each payment transaction to prevent
+  duplicate receipts. Requests may therefore queue for that lock. The sample
+  did not identify how long the lock was held or why, so it does not prove the
+  root cause.
+- **Local environment:** Docker and database initialization were unusually
+  slow. Host CPU, memory, disk, and Docker resource limits were not measured,
+  so their effect on the test is unknown.
+- **Load-generator limit:** k6 reached its maximum of 64 virtual users while
+  requests were still in progress, causing arrivals to be dropped. This
+  explains why those arrivals did not start, but does not by itself explain
+  why requests remained busy or prove the generator was the original bottleneck.
+
+To investigate, repeat controlled tests at lower and increasing rates and
+compare one collecting branch with multiple branches. Collect PostgreSQL
+blocking-session and transaction timings along with host and Docker resource
+metrics. Changing the virtual-user limit alone would not prove or fix the
+underlying problem. Redis was not on this payment-write path, so this result
+does not establish that Redis caused the slowdown.
+
+The test database and volume were removed afterward; the ordinary Compose volume
+was left intact. The local reports were saved under `load-test-results/`, which
+is Git-ignored. These are results from one local run, not staging evidence or a
+production-capacity claim.
+
+### Run the payment test on isolated staging
 
 These scripts create and modify data. Run them only against an isolated,
 disposable staging database with synthetic records; never use production, a
