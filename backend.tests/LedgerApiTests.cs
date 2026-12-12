@@ -442,7 +442,7 @@ public sealed class LedgerApiTests : IAsyncLifetime
         }
     }
 
-    private static async Task RemoveBranchGraphsAsync(
+    internal static async Task RemoveBranchGraphsAsync(
         FeeLedgerDbContext dbContext,
         IReadOnlyCollection<Guid> branchIds)
     {
@@ -488,11 +488,17 @@ internal sealed class LedgerApiWebApplicationFactory : WebApplicationFactory<Pro
 {
     private const string RequiredTestDatabase = "student_fee_ledger_tests";
     private const string DefaultConnectionEnvironmentKey = "ConnectionStrings__DefaultConnection";
+    private const string RedisConnectionEnvironmentKey = "ConnectionStrings__Redis";
+    private const string RedisPrefixEnvironmentKey = "Redis__KeyPrefix";
     private static readonly object EnvironmentConfigurationLock = new();
     private readonly string _testConnectionString;
+    private readonly string? _redisConnection;
+    private readonly string? _redisKeyPrefix;
 
-    public LedgerApiWebApplicationFactory()
+    public LedgerApiWebApplicationFactory(string? redisConnection = null, string? redisKeyPrefix = null)
     {
+        _redisConnection = redisConnection;
+        _redisKeyPrefix = redisKeyPrefix;
         _testConnectionString = Environment.GetEnvironmentVariable("FEE_LEDGER_TEST_CONNECTION_STRING")
             ?? throw new InvalidOperationException(
                 "Set FEE_LEDGER_TEST_CONNECTION_STRING to the dedicated test database.");
@@ -513,7 +519,9 @@ internal sealed class LedgerApiWebApplicationFactory : WebApplicationFactory<Pro
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = _testConnectionString
+                ["ConnectionStrings:DefaultConnection"] = _testConnectionString,
+                ["ConnectionStrings:Redis"] = _redisConnection,
+                ["Redis:KeyPrefix"] = _redisKeyPrefix
             });
         });
     }
@@ -524,12 +532,16 @@ internal sealed class LedgerApiWebApplicationFactory : WebApplicationFactory<Pro
         {
             var previousConnectionString =
                 Environment.GetEnvironmentVariable(DefaultConnectionEnvironmentKey);
+            var previousRedisConnection = Environment.GetEnvironmentVariable(RedisConnectionEnvironmentKey);
+            var previousRedisPrefix = Environment.GetEnvironmentVariable(RedisPrefixEnvironmentKey);
             try
             {
                 // Program reads this key while creating WebApplicationBuilder, before later overrides.
                 Environment.SetEnvironmentVariable(
                     DefaultConnectionEnvironmentKey,
                     _testConnectionString);
+                Environment.SetEnvironmentVariable(RedisConnectionEnvironmentKey, _redisConnection);
+                Environment.SetEnvironmentVariable(RedisPrefixEnvironmentKey, _redisKeyPrefix);
                 return CreateClient();
             }
             finally
@@ -538,6 +550,8 @@ internal sealed class LedgerApiWebApplicationFactory : WebApplicationFactory<Pro
                 Environment.SetEnvironmentVariable(
                     DefaultConnectionEnvironmentKey,
                     previousConnectionString);
+                Environment.SetEnvironmentVariable(RedisConnectionEnvironmentKey, previousRedisConnection);
+                Environment.SetEnvironmentVariable(RedisPrefixEnvironmentKey, previousRedisPrefix);
             }
         }
     }

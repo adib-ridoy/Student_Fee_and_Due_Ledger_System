@@ -12,11 +12,12 @@ import {
 import { currentDhakaDate, formatDateTime, formatMoney } from './format'
 import './App.css'
 
-type Screen = 'overview' | 'setup' | 'enrollment' | 'students' | 'branch-dues' | 'collections'
+type Screen = 'overview' | 'branches' | 'programs' | 'enrollment' | 'students' | 'branch-dues' | 'collections'
 
 const navigation: { id: Screen; label: string; caption: string }[] = [
   { id: 'overview', label: 'Overview', caption: 'Workspace' },
-  { id: 'setup', label: 'Setup', caption: 'Branches and courses' },
+  { id: 'branches', label: 'Branches', caption: 'Locations and receipt codes' },
+  { id: 'programs', label: 'Programs & Courses', caption: 'Programs and course fees' },
   { id: 'enrollment', label: 'Enrollment', caption: 'Register a student' },
   { id: 'students', label: 'Students', caption: 'Balances and payments' },
   { id: 'branch-dues', label: 'Branch dues', caption: 'Due by program' },
@@ -93,7 +94,7 @@ function App() {
   useEffect(() => {
     const controller = new AbortController()
 
-    // Load the shared catalog once so setup and enrollment use the same source of current fees.
+    // Load the shared catalog so program management and enrollment use the same current fees.
     api.getPrograms(controller.signal)
       .then(setPrograms)
       .catch((error: unknown) => {
@@ -117,6 +118,7 @@ function App() {
     // Avoid a second fetch after creation and immediately move the cashier into the new branch.
     setBranches((current) => [...current, branch].sort((a, b) => a.code.localeCompare(b.code)))
     setSelectedBranchId(branch.id)
+    setSelectedStudentId('')
     setBranchError('')
     setNotice({ kind: 'success', text: `${branch.name} was created with receipt code ${branch.code}.` })
   }
@@ -160,7 +162,7 @@ function App() {
               disabled={branchLoading || branches.length === 0}
             >
               <option value="">
-                {branchLoading ? 'Loading branches...' : 'Create a branch to get started'}
+                {branchLoading ? 'Loading branches...' : branches.length === 0 ? 'Create a branch to get started' : 'Select a branch'}
               </option>
               {branches.map((branch) => (
                 <option key={branch.id} value={branch.id}>
@@ -259,13 +261,24 @@ function App() {
               onNavigate={setScreen}
             />
           )}
-          {screen === 'setup' && (
-            <SetupScreen
+          {screen === 'branches' && (
+            <BranchesScreen
+              branches={branches}
+              loading={branchLoading}
+              loadError={branchError}
+              onBranchCreated={handleBranchCreated}
+            />
+          )}
+          {screen === 'programs' && (
+            <ProgramsScreen
               branchId={selectedBranchId}
+              branchCount={branches.length}
+              branchLoading={branchLoading}
+              branchError={branchError}
               branchPrograms={branchPrograms}
               catalogLoading={programLoading}
               catalogError={programError}
-              onBranchCreated={handleBranchCreated}
+              onCreateBranch={() => setScreen('branches')}
               onCatalogChanged={refreshCatalog}
               showSuccess={showSuccess}
             />
@@ -329,8 +342,8 @@ function OverviewScreen({
             daily collections from one place.
           </p>
         </div>
-        <button className="button button-light" type="button" onClick={() => onNavigate(branch ? 'enrollment' : 'setup')}>
-          {branch ? 'Enroll a student' : 'Open setup'}
+        <button className="button button-light" type="button" onClick={() => onNavigate(branch ? 'enrollment' : 'branches')}>
+          {branch ? 'Enroll a student' : 'Create a branch'}
           <span aria-hidden="true">→</span>
         </button>
       </section>
@@ -349,7 +362,7 @@ function OverviewScreen({
           </div>
         </div>
         <div className="quick-actions">
-          <QuickAction title="Set up course fees" description="Create a program or update a course price." onClick={() => onNavigate('setup')} />
+          <QuickAction title="Set up course fees" description="Create a program or update a course price." onClick={() => onNavigate('programs')} />
           <QuickAction title="Register a student" description="Enroll against this branch's active catalog." onClick={() => onNavigate('enrollment')} />
           <QuickAction title="Review branch dues" description="See outstanding balances grouped by program." onClick={() => onNavigate('branch-dues')} />
           <QuickAction title="Review collection" description="View receipts and reversals by day." onClick={() => onNavigate('collections')} />
@@ -359,29 +372,19 @@ function OverviewScreen({
   )
 }
 
-// Branches are created independently; programs and their courses belong to the selected branch.
-function SetupScreen({
-  branchId,
-  branchPrograms,
-  catalogLoading,
-  catalogError,
+function BranchesScreen({
+  branches,
+  loading,
+  loadError,
   onBranchCreated,
-  onCatalogChanged,
-  showSuccess,
 }: {
-  branchId: string
-  branchPrograms: Program[]
-  catalogLoading: boolean
-  catalogError: string
+  branches: Branch[]
+  loading: boolean
+  loadError: string
   onBranchCreated: (branch: Branch) => void
-  onCatalogChanged: () => void
-  showSuccess: (message: string) => void
 }) {
   const [branchName, setBranchName] = useState('')
-  const [programName, setProgramName] = useState('')
-  const [courseDrafts, setCourseDrafts] = useState([newCourseDraft()])
   const [savingBranch, setSavingBranch] = useState(false)
-  const [savingProgram, setSavingProgram] = useState(false)
   const [error, setError] = useState('')
 
   async function submitBranch(event: FormEvent<HTMLFormElement>) {
@@ -398,6 +401,81 @@ function SetupScreen({
       setSavingBranch(false)
     }
   }
+
+  return (
+    <div className="page-stack">
+      {error && <StatusMessage kind="error" title="Branch could not be saved" message={error} />}
+      <section className="panel">
+        <SectionHeading eyebrow="LOCATION" title="Create a branch" description="Each branch receives its own two-digit receipt prefix." />
+        <form className="inline-form branch-create-form" onSubmit={submitBranch}>
+          <label className="field field-grow">
+            <span>Branch name</span>
+            <input
+              required
+              maxLength={120}
+              value={branchName}
+              onChange={(event) => setBranchName(event.target.value)}
+              placeholder="e.g. Dhanmondi Branch"
+            />
+          </label>
+          <button className="button button-primary" type="submit" disabled={savingBranch || loading || Boolean(loadError)}>
+            {savingBranch ? 'Creating…' : 'Create branch'}
+          </button>
+        </form>
+      </section>
+
+      <section className="panel">
+        <SectionHeading eyebrow="LOCATIONS" title="Existing branches" description="Select the cashier branch using the dropdown above." />
+        {loading ? (
+          <LoadingState label="Loading branches…" />
+        ) : loadError ? null : branches.length === 0 ? (
+          <EmptyState title="No branches yet" message="Create a branch to start adding programs and courses." />
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Receipt code</th><th>Branch</th></tr>
+              </thead>
+              <tbody>
+                {branches.map((branch) => (
+                  <tr key={branch.id}><td>{branch.code}</td><td><strong>{branch.name}</strong></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function ProgramsScreen({
+  branchId,
+  branchCount,
+  branchLoading,
+  branchError,
+  branchPrograms,
+  catalogLoading,
+  catalogError,
+  onCreateBranch,
+  onCatalogChanged,
+  showSuccess,
+}: {
+  branchId: string
+  branchCount: number
+  branchLoading: boolean
+  branchError: string
+  branchPrograms: Program[]
+  catalogLoading: boolean
+  catalogError: string
+  onCreateBranch: () => void
+  onCatalogChanged: () => void
+  showSuccess: (message: string) => void
+}) {
+  const [programName, setProgramName] = useState('')
+  const [courseDrafts, setCourseDrafts] = useState([newCourseDraft()])
+  const [savingProgram, setSavingProgram] = useState(false)
+  const [error, setError] = useState('')
 
   async function submitProgram(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -450,34 +528,21 @@ function SetupScreen({
 
   return (
     <div className="page-stack">
-      {error && <StatusMessage kind="error" title="Setup could not be saved" message={error} />}
-      <section className="panel">
-        <SectionHeading eyebrow="01 / LOCATION" title="Create a branch" description="Each branch receives its own two-digit receipt prefix." />
-        <form className="inline-form branch-create-form" onSubmit={submitBranch}>
-          <label className="field field-grow">
-            <span>Branch name</span>
-            <input
-              required
-              maxLength={120}
-              value={branchName}
-              onChange={(event) => setBranchName(event.target.value)}
-              placeholder="e.g. Dhanmondi Branch"
-            />
-          </label>
-          <button className="button button-primary" type="submit" disabled={savingBranch}>
-            {savingBranch ? 'Creating…' : 'Create branch'}
-          </button>
-        </form>
-      </section>
-
+      {error && <StatusMessage kind="error" title="Catalog could not be saved" message={error} />}
       <section className="panel">
         <SectionHeading
-          eyebrow="02 / COURSE CATALOG"
+          eyebrow="COURSE CATALOG"
           title="Create a program"
-          description="Add at least one course. Fees are used for new enrollments; existing fee snapshots stay fixed."
+          description="Choose the cashier branch above and add at least one course. Fees are used for new enrollments; existing fee snapshots stay fixed."
         />
-        {!branchId ? (
-          <EmptyState title="Select a branch first" message="Create a branch above, then add its programs and courses." />
+        {branchLoading ? (
+          <LoadingState label="Loading branches…" />
+        ) : branchError ? null : branchCount === 0 ? (
+          <EmptyState title="Create a branch first" message="A program must belong to a branch.">
+            <button className="button button-secondary button-small" type="button" onClick={onCreateBranch}>Go to Branches</button>
+          </EmptyState>
+        ) : !branchId ? (
+          <EmptyState title="Select a branch first" message="Choose a cashier branch above to add its programs and courses." />
         ) : (
           <form className="form-stack" onSubmit={submitProgram}>
             <label className="field">
@@ -540,8 +605,8 @@ function SetupScreen({
         )}
       </section>
 
-      <section className="panel">
-        <SectionHeading eyebrow="03 / CURRENT FEES" title="Manage course fees" description="A fee change affects future enrollments only." />
+      {branchId && <section className="panel">
+        <SectionHeading eyebrow="CURRENT FEES" title="Manage course fees" description="A fee change affects future enrollments only." />
         {catalogError && (
           <StatusMessage kind="error" title="Could not load catalog" message={catalogError}>
             <button className="button button-secondary button-small" type="button" onClick={onCatalogChanged}>Retry</button>
@@ -549,7 +614,9 @@ function SetupScreen({
         )}
         {catalogLoading ? (
           <LoadingState label="Loading programs and courses…" />
-        ) : !branchId || branchPrograms.length === 0 ? (
+        ) : branchLoading ? (
+          <LoadingState label="Loading branches…" />
+        ) : branchError || !branchId ? null : branchPrograms.length === 0 ? (
           <EmptyState title="No programs in this branch" message="Create a program above to start the course catalog." />
         ) : (
           <div className="program-list">
@@ -572,7 +639,7 @@ function SetupScreen({
             ))}
           </div>
         )}
-      </section>
+      </section>}
     </div>
   )
 }
@@ -1551,12 +1618,13 @@ function LoadingState({ label }: { label: string }) {
   )
 }
 
-function EmptyState({ title, message }: { title: string; message: string }) {
+function EmptyState({ title, message, children }: { title: string; message: string; children?: ReactNode }) {
   return (
     <div className="empty-state">
       <span className="empty-state-mark" aria-hidden="true">—</span>
       <strong>{title}</strong>
       <p>{message}</p>
+      {children}
     </div>
   )
 }
